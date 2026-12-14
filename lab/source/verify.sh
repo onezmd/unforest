@@ -70,7 +70,9 @@ if command -v smbclient >/dev/null; then
         done
         if denied=$(PASSWD=$LAB_USER_PASSWORD "${smb[@]}" "//$ip/Compta" -c ls 2>&1); then
             fail "SMB denies $account access to Compta"
-        elif [[ $denied == *'tree connect failed: NT_STATUS_ACCESS_DENIED'* ]]; then
+        # Windows may refuse at the share (tree connect) or at the NTFS folder (listing): both deny access.
+        elif [[ $denied == *'tree connect failed: NT_STATUS_ACCESS_DENIED'* ||
+                $denied == *'NT_STATUS_ACCESS_DENIED listing'* ]]; then
             pass "SMB denies $account access to Compta"
         else
             fail "Unexpected SMB response for Compta: $denied"

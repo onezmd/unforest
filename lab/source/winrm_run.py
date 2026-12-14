@@ -84,6 +84,8 @@ def open_when_ready(user, password, wait_seconds, check_dns):
 
 
 def run_powershell(protocol, shell, script, stdin=None):
+    # Progress records otherwise reach stderr as CLIXML noise; child scripts inherit this preference.
+    script = "$ProgressPreference = 'SilentlyContinue'\n" + script
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     command = protocol.run_command(
         shell, "powershell.exe",
