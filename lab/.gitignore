@@ -5,3 +5,4 @@
 /agents/inventaire/out/
 /agents/executeur/out/
 __pycache__/
+/vitrine/donnees.js
