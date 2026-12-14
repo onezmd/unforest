@@ -40,3 +40,19 @@ Logon timestamps use UTC ISO format when recorded. The password-change timestamp
     .venv/bin/python -m unittest discover -s agents/inventaire/tests -v
 
 On the first DC01 run, compare the account and drive map settings with their Get-GPOReport XML, verify security-filter principals against Get-GPPermission, and compare link order and flags with Group Policy Management. Check the DNS record data for A and SRV records and confirm that the local SYSVOL hashes cover the same DC01 policy contents.
+
+## LLM analysis (`analyse.py`)
+
+The second half reads `out/inventaire.json` and `out/findings.json` and asks Claude (headless `claude -p`) for a report
+for the SME owner and a hand-off for the Architect agent.
+
+```bash
+cd ~/n9la/lab
+source ~/.config/n9la/claude.env      # CLAUDE_CODE_OAUTH_TOKEN (claude setup-token), never committed
+python3 agents/inventaire/analyse.py  # N9LA_MODEL=sonnet by default
+```
+
+- Claude runs with no tools, no user settings (`--setting-sources ""`), its own system prompt, from an empty directory.
+- Bulky fields (raw GPO XML, SYSVOL hashes, DNS records) are dropped before the call (~70k input tokens on PME Dupont).
+- Grounding guard: every work item must cite existing finding ids; others go to `rejected_work_items`.
+- Outputs: `out/rapport-inventaire.md` (French report) and `out/handoff-architecte.json` (services, work items, questions).
