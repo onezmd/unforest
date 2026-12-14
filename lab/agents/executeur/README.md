@@ -10,6 +10,7 @@ source ~/.config/n9la/labo.env
 .venv/bin/python agents/executeur/executer.py --etape E2
 .venv/bin/python agents/executeur/executer.py --etape E6
 .venv/bin/python agents/executeur/executer.py --etape E7
+.venv/bin/python agents/executeur/executer.py --etape E8
 .venv/bin/python agents/executeur/executer.py --etape E9
 .venv/bin/python agents/executeur/executer.py --etape E10
 ```
@@ -17,10 +18,10 @@ source ~/.config/n9la/labo.env
 - E1 reads the two domain controllers. It records the DC02 OS and Samba versions, checks the five inbound replication naming contexts in both directions, checks Samba database integrity and the domain and forest levels, lists all seven FSMO holders, and compares the DNS record sets for both zones. The report includes the observed record counts.
 - E2 requires a running DC01 and at least 4 GB (4,000,000,000 bytes) free on `/srv/labo`. It takes the live `avant-fsmo` snapshot with memory, creates a Samba online backup and a tar archive of the stopped DC02 bind mounts, and saves the nftables ruleset. It restarts DC02 even if the data archive fails and gives inbound replication up to 120 seconds to recover. Each backup directory under `/srv/labo/sauvegardes` is root-owned with mode `0700`.
 - `--refaire` allows a completed step to run again. For E2, it also replaces an existing `avant-fsmo` snapshot. Older backup directories keep their archives, and their restoration scripts check that the current snapshot belongs to their own backup before reverting it.
-- Samba authentication uses `LAB_ADMIN_PASSWORD` from the environment. E7 also uses `LAB_USER_PASSWORD` to test `PME\julien.morel`. The executor supplies `PASSWD` through `sudo -n --preserve-env=PASSWD` and `podman exec -e PASSWD`. The Fedora sudo policy must allow preserving that variable for the authenticated commands.
+- Administrative Samba authentication uses `LAB_ADMIN_PASSWORD` from the environment. E7 uses `LAB_USER_PASSWORD` for `PME\julien.morel`, and E8 uses it for the department test accounts. The executor supplies `PASSWD` through `sudo -n --preserve-env=PASSWD` and `podman exec -e PASSWD`. The Fedora sudo policy must allow preserving that variable for the authenticated commands.
 - `--rapport` uses the configured headless Claude CLI for a five-line French report. The checks determine the verdict independently. Report errors go to the step journal.
 
-The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of its artifacts. E8 and E11 through E17 are listed in `--etat` and require future runbooks.
+The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of its artifacts. E11 through E17 are listed in `--etat` and require future runbooks.
 
 E2 writes `restaurer.sh` with mode `0700` and runs `bash -n` on it. During a recovery, invoke the matching script as root. The script validates both archive digests and the snapshot description, reverts DC01, stops DC02, moves its current bind-mount data aside, extracts the exact data archive and starts DC02. It prints post-restore checks for the operator.
 
@@ -40,6 +41,23 @@ E2 writes `restaurer.sh` with mode `0700` and runs `bash -n` on it. During a rec
 6. `smbclient -g -L //10.50.0.30` exits successfully and lists SMB disk shares in `Disk|Name|Comment` rows. The access checks expect `-c ls` to exit nonzero with `NT_STATUS_ACCESS_DENIED` for `julien.morel` on Compta.
 7. Podman exposes the network IP and MAC in `NetworkSettings.Networks[n9la-src]` and `.HostConfig.Memory` in bytes. Host iputils `arping -D` exits zero with no duplicate reply. The active-address probe reads `reply from IP [MAC]` rows.
 8. The authenticated `samba-tool dns query ... fichiers A` prints existing values as `A: IP ...`. For a missing record it reports `WERR_DNS_ERROR_NAME_DOES_NOT_EXIST`, `WERR_DNS_ERROR_RECORD_DOES_NOT_EXIST`, or a successful reply with `Records=0`.
+
+## Linux department drives
+
+- E8 follows E7. It reads `PME - Department drive P` from `agents/inventaire/out/inventaire.json`. If the four Drive Maps entries are missing or incomplete, it reads the GPO's `User/Preferences/Drives/Drives.xml` by GUID from the dc02 SYSVOL copied in E4.
+- It writes `pam_mount.conf.xml`, `auto.master` and `auto.pme-cifs` under `out/E8/`. PAM maps each group to `~/P`. The production workstation must expose those group names through NSS. The autofs variant exposes `/mnt/pme/<share>` and uses multiuser Kerberos mounts, with access enforced by the SMB server.
+- It checks the container's IP and memory limit on the host. It checks DNS resolution and validates the XML with `xmllint --noout` inside `poste-test`. It selects one enabled, ordinary account per department using direct group membership from the inventory. Each account obtains a dedicated Kerberos cache, lists its own share and `Commun`, and must receive `NT_STATUS_ACCESS_DENIED` on a different department's share. E8 destroys each cache after the checks. Test actual CIFS mounts and PAM sessions separately on a Linux workstation.
+- `--refaire` regenerates the files and replaces the lab-owned `poste-test` container. To roll back, remove that container and the `agents/executeur/out/E8/` directory. Use `--refaire` to run again after a recorded success.
+
+### E8 checks on the lab host
+
+Run E8 with the lab environment loaded as shown above. Inspect `agents/executeur/out/E8/resultat.json` and `journal.txt` for the four `kinit` calls, twelve `smbclient` results and four `kdestroy` calls. Check that the alternate shares fail at tree connect or listing with `NT_STATUS_ACCESS_DENIED`.
+
+```bash
+sudo -n podman exec poste-test dig +short dc02.pme.lan A
+sudo -n podman exec poste-test dig +short fichiers.pme.lan A
+sudo -n podman exec -i poste-test xmllint --noout - < agents/executeur/out/E8/pam_mount.conf.xml
+```
 
 ## Privileged accounts and DC02 security
 

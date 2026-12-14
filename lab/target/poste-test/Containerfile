@@ -1,0 +1,7 @@
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    smbclient krb5-user libpam-mount libxml2-utils autofs cifs-utils dnsutils \
+ && rm -rf /var/lib/apt/lists/*
+COPY krb5.conf /etc/krb5.conf
+CMD ["sleep", "infinity"]

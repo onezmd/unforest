@@ -1,11 +1,31 @@
 """Log command results and report deterministic checks."""
 
+from hashlib import sha256
 import os
+from pathlib import Path
 import re
 import shlex
 import subprocess
+import tempfile
 
 from common import llm
+
+
+def record_artifact(runner, path, data):
+    runner.artefacts.append({"chemin": str(path), "sha256": sha256(data).hexdigest(), "octets": len(data)})
+
+
+def write_artifact(runner, path, data, *, mode=0o600):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            handle.write(data)
+            handle.close()
+            temporary.chmod(mode)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    record_artifact(runner, path, data)
 
 
 class Runner:
