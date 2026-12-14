@@ -1,4 +1,4 @@
-"""Shared helpers for n9la agents: headless Claude call, JSON extraction, open-space events."""
+"""Shared helpers for unforest agents: headless Claude call, JSON extraction, open-space events."""
 import json
 import os
 import subprocess

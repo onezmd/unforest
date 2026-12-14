@@ -115,7 +115,7 @@ def restore_script(timestamp, description, archives):
     hashes = "\n".join(f"{entry['sha256']}  {Path(entry['chemin']).name}" for entry in archives)
     tar_metadata = shlex.join(TAR_METADATA)
     return f'''#!/usr/bin/env bash
-# n9la E2 rollback point, created {timestamp} UTC.
+# unforest E2 rollback point, created {timestamp} UTC.
 set -euo pipefail
 cd -- "$(dirname -- "${{BASH_SOURCE[0]}}")"
 sha256sum --check <<'SHA256'
@@ -159,7 +159,7 @@ def run_e2(runner, *, refaire):
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     directory = BACKUPS / f"E2-{stamp}"
-    description = f"n9la E2 before FSMO transfer {stamp}"
+    description = f"unforest E2 before FSMO transfer {stamp}"
     runner.run(["sudo", "-n", "mkdir", "-p", "--", str(BACKUPS)], check=True, timeout=15)
     runner.run(["sudo", "-n", "mkdir", "-m", "700", "--", str(directory)], check=True, timeout=15)
     if exists:
