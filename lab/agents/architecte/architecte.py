@@ -34,7 +34,7 @@ LAB = {
 SUBNET = ipaddress.ip_network("10.50.0.0/24")
 RAM_BUDGET_MB = LAB["budget_ram_mb_nouveaux_services"]
 
-SYSTEM = """Tu es « Architecte », agent de n9la (migration d'une PME de Microsoft vers le libre).
+SYSTEM = """Tu es « Architecte », agent d’unforest (migration d'une PME de Microsoft vers le libre).
 Tu reçois : la passation de l'agent Inventaire (services, tâches W*, questions), l'inventaire compacté, et les
 contraintes du labo. Tu conçois la cible et l'ordre d'exécution pour les agents suivants :
 construction, migrateur, testeur, securite, retour-arriere, redacteur.

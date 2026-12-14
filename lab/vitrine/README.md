@@ -1,6 +1,6 @@
 # vitrine
 
-Pixel-art open space of the eight n9la agents (built from the bureau-agents engine). Each agent's
+Pixel-art open space of the eight unforest agents (built from the bureau-agents engine). Each agent's
 status, its plan steps and the latest events come from the agents' real outputs.
 
 ```

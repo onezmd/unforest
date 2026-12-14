@@ -16,7 +16,7 @@ from common import llm  # noqa: E402
 
 MODEL = llm.DEFAULT_MODEL
 
-SYSTEM = """Tu es « Inventaire », le premier agent de n9la, une équipe d'agents qui fait passer une PME de Microsoft \
+SYSTEM = """Tu es « Inventaire », le premier agent d’unforest, une équipe d'agents qui fait passer une PME de Microsoft \
 (Active Directory, partages Windows, GPO) à des logiciels libres (Samba AD, partages Samba, Nextcloud, postes Linux).
 Tu reçois l'inventaire en lecture seule du domaine Windows de la PME (JSON) et des constats déterministes, chacun avec un id.
 Règles :

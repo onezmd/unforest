@@ -1,4 +1,4 @@
-"""Build vitrine/donnees.js for the n9la open space from the agents' real outputs (run on the lab server)."""
+"""Build vitrine/donnees.js for the unforest open space from the agents' real outputs (run on the lab server)."""
 
 from datetime import datetime, timezone
 import json
@@ -39,7 +39,7 @@ def build():
     state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
     return {
         "genere_le": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": "sorties réelles des agents, labo n9la",
+        "source": "sorties réelles des agents, labo unforest",
         "inventaire_fait": (AGENTS / "inventaire" / "out" / "inventaire.json").exists(),
         "plan_approuve": is_approved(AGENTS / "architecte" / "out"),
         "etapes": [{"id": s["id"], "titre": s["titre"], "agent": s["agent"]} for s in plan["etapes"]],

@@ -5,7 +5,7 @@ The Fedora 45 host runs `n9la-dc01` on `qemu:///system` with 2 vCPUs, 2560 MiB o
 ## Prepare the host
 
 ```bash
-cd n9la
+cd unforest
 sudo dnf install xorriso python3 python3-pip policycoreutils-python-utils bind-utils openldap-clients samba-client wimlib-utils
 python3 -m venv lab/.venv
 lab/.venv/bin/pip install pywinrm
@@ -38,7 +38,7 @@ Alternatively, `7z l "$iso"` shows the exact image-file path. On a filesystem wi
 Run this on Fedora after preparing the host. Enter three different strong lab-only passwords. Use 12–127 printable ASCII characters without spaces, including upper/lower case, a digit and punctuation. The user password seeds the 15 fictitious accounts. Keep it available for later verification. Provisioning after the initial inputs and `sudo -v` runs headlessly.
 
 ```bash
-cd n9la/lab
+cd unforest/lab
 (
     set -e
     read -rsp 'DC01 Administrator password: ' LAB_ADMIN_PASSWORD; printf '\n'
