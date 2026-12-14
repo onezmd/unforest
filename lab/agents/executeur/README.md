@@ -10,6 +10,8 @@ source ~/.config/n9la/labo.env
 .venv/bin/python agents/executeur/executer.py --etape E2
 .venv/bin/python agents/executeur/executer.py --etape E6
 .venv/bin/python agents/executeur/executer.py --etape E7
+.venv/bin/python agents/executeur/executer.py --etape E9
+.venv/bin/python agents/executeur/executer.py --etape E10
 ```
 
 - E1 reads the two domain controllers. It records the DC02 OS and Samba versions, checks the five inbound replication naming contexts in both directions, checks Samba database integrity and the domain and forest levels, lists all seven FSMO holders, and compares the DNS record sets for both zones. The report includes the observed record counts.
@@ -18,7 +20,7 @@ source ~/.config/n9la/labo.env
 - Samba authentication uses `LAB_ADMIN_PASSWORD` from the environment. E7 also uses `LAB_USER_PASSWORD` to test `PME\julien.morel`. The executor supplies `PASSWD` through `sudo -n --preserve-env=PASSWD` and `podman exec -e PASSWD`. The Fedora sudo policy must allow preserving that variable for the authenticated commands.
 - `--rapport` uses the configured headless Claude CLI for a five-line French report. The checks determine the verdict independently. Report errors go to the step journal.
 
-The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of E2 host artifacts. E8 through E17 are listed in `--etat` and require future runbooks.
+The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of its artifacts. E8 and E11 through E17 are listed in `--etat` and require future runbooks.
 
 E2 writes `restaurer.sh` with mode `0700` and runs `bash -n` on it. During a recovery, invoke the matching script as root. The script validates both archive digests and the snapshot description, reverts DC01, stops DC02, moves its current bind-mount data aside, extracts the exact data archive and starts DC02. It prints post-restore checks for the operator.
 
@@ -38,6 +40,30 @@ E2 writes `restaurer.sh` with mode `0700` and runs `bash -n` on it. During a rec
 6. `smbclient -g -L //10.50.0.30` exits successfully and lists SMB disk shares in `Disk|Name|Comment` rows. The access checks expect `-c ls` to exit nonzero with `NT_STATUS_ACCESS_DENIED` for `julien.morel` on Compta.
 7. Podman exposes the network IP and MAC in `NetworkSettings.Networks[n9la-src]` and `.HostConfig.Memory` in bytes. Host iputils `arping -D` exits zero with no duplicate reply. The active-address probe reads `reply from IP [MAC]` rows.
 8. The authenticated `samba-tool dns query ... fichiers A` prints existing values as `A: IP ...`. For a missing record it reports `WERR_DNS_ERROR_NAME_DOES_NOT_EXIST`, `WERR_DNS_ERROR_RECORD_DOES_NOT_EXIST`, or a successful reply with `Records=0`.
+
+## Privileged accounts and DC02 security
+
+- E9 reviews Domain Admins, Enterprise Admins, Schema Admins and Administrators, including nested groups. It permits the default Domain Admins and Enterprise Admins nesting under Administrators. It reads the state of Administrator, Guest and krbtgt and flags accounts with `adminCount=1` outside the protected groups for review. The table is saved in `out/E9/comptes-privilegies.json`.
+- E9 defaults to read-only. After the client approves named administrators, save the approval below on the lab host as `agents/executeur/decisions/admins.json`. Use lowercase logins of 2 to 20 characters, starting with a letter and containing letters, digits, periods or hyphens. Keep the decision file private. Export `LAB_USER_PASSWORD` from the lab environment before provisioning a missing account. The password must satisfy the domain policy. A rerun with `--refaire` creates missing accounts and adds missing memberships.
+
+```json
+{
+  "approuve_par": "Client representative",
+  "comptes": [{"login": "alice.admin", "nom": "Alice Martin"}]
+}
+```
+
+- To roll back E9 provisioning, use `samba-tool group removemembers 'Domain Admins' LOGIN` in dc02 for memberships added by E9 and `samba-tool user delete LOGIN` for accounts created by E9.
+- E10 reads `agents/inventaire/out/inventaire.json` and expects the approved plan's 33 findings across the two default GPOs. It writes `out/E10/correspondance-gpo.md` and `correspondance-gpo.json`. Each finding without an established correspondence remains a gap for review.
+- E10 backs up the exact bytes of dc02's `/etc/samba/smb.conf` and records its SHA-256 before applying changes to `[global]`. It preserves explicit NTLM settings for review and accepts the stricter `ntlm auth = disabled`. It validates the candidate and the installed file with `testparm -s` and reloads Samba. Failed validation or reload after installation restores the previous file. E10 checks both SMB signing modes on NETLOGON, the LDAP rejection, the reported password policy and inbound replication from DC01.
+- To roll back E10, run `agents/executeur/out/E10/restaurer-smbconf.sh` from the lab directory with the usual passwordless Podman access. It checks the SHA-256 of the neighboring `smb.conf.avant`, installs it in dc02 and runs `smbcontrol all reload-config`. Reruns without edits keep the previous rollback point.
+
+### E9 and E10 assumptions to verify on the lab host
+
+1. Samba 4.22 returns bare SAM names from `samba-tool group listmembers` and LDIF from `samba-tool user show --attributes=userAccountControl,adminCount`. Verify that `samba-tool user create --use-username-as-cn --given-name=NAME` reads its new password from the piped prompt without a TTY.
+2. Verify `testparm -sv --section-name=global --parameter-name=NAME /etc/samba/smb.conf` for all five parameters. Verify `testparm -s` on a candidate file and `smbcontrol all reload-config` with DC01 still replicating.
+3. Verify that dc02's `smbclient -m SMB3 --use-kerberos=off` reads `PASSWD` and that `--option='client signing=required'` succeeds where `--option='client signing=disabled'` reports a signing rejection. With NTLM disabled, both probes use `--use-kerberos=required` and `dc02.pme.lan`.
+4. Verify that the lab host's `ldapsearch -x -H ldap://10.50.0.20 -D administrator@pme.lan -y FILE` reports LDAP result code 8 (`strongAuthRequired`).
 
 ## Samba output formats used by the checks
 

@@ -22,10 +22,14 @@ from retour_arriere import run_e2
 from migration import run_e3
 from politiques import run_e4, run_e5
 from runner import Runner
+from securite import run_e9, run_e10
 
 PLAN_OUT = HERE.parent / "architecte" / "out"
 OUT = HERE / "out"
-RUNBOOKS = {"E1": run_e1, "E2": run_e2, "E3": run_e3, "E4": run_e4, "E5": run_e5, "E6": run_e6, "E7": run_e7}
+RUNBOOKS = {
+    "E1": run_e1, "E2": run_e2, "E3": run_e3, "E4": run_e4, "E5": run_e5, "E6": run_e6, "E7": run_e7,
+    "E9": run_e9, "E10": run_e10,
+}
 
 
 def now():
