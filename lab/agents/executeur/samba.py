@@ -95,13 +95,13 @@ def parse_drs_text(stdout):
     return rows
 
 
-def inbound_dc02(runner):
-    result = samba_tool(runner, "drs", "showrepl", "--json", check=False)
+def inbound_dc02(runner, *, timeout=30):
+    result = samba_tool(runner, "drs", "showrepl", "--json", check=False, timeout=timeout)
     if result.returncode == 0:
         rows = parse_drs_json(result.stdout)
         ok, detail = replication_status(rows)
         return ok and len(rows) == len(CONTEXTS), f"JSON | {len(rows)} lignes repsFrom | {detail}"
-    result = samba_tool(runner, "drs", "showrepl")
+    result = samba_tool(runner, "drs", "showrepl", timeout=timeout)
     ok, detail = replication_status(parse_drs_text(result.stdout))
     return ok, f"Texte | {detail}"
 

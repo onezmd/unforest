@@ -15,6 +15,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent / "architecte"))
 
 import architecte
+from arret import run_e13
 from common import llm
 from construction import run_e1
 from fichiers import run_e6, run_e7
@@ -30,7 +31,7 @@ PLAN_OUT = HERE.parent / "architecte" / "out"
 OUT = HERE / "out"
 RUNBOOKS = {
     "E1": run_e1, "E2": run_e2, "E3": run_e3, "E4": run_e4, "E5": run_e5, "E6": run_e6, "E7": run_e7,
-    "E8": run_e8, "E9": run_e9, "E10": run_e10, "E11": run_e11, "E12": run_e12,
+    "E8": run_e8, "E9": run_e9, "E10": run_e10, "E11": run_e11, "E12": run_e12, "E13": run_e13,
 }
 
 
@@ -84,6 +85,7 @@ def report(runner, path, verification, result):
 
 def execute(step, state, *, refaire, rapport):
     step_id = step["id"]
+    previously_done = state.get(step_id) == "fait"
     step_out = OUT / step_id
     step_out.mkdir(mode=0o700, exist_ok=True)
     report_path = step_out / "compte-rendu.md"
@@ -96,8 +98,9 @@ def execute(step, state, *, refaire, rapport):
         start = now()
         runner.event("start", f"{step_id} — {step['titre']}")
         runner.log(f"{step_id} | {start} | {step['titre']}")
+        trial_started = None
         try:
-            RUNBOOKS[step_id](runner, refaire=refaire)
+            trial_started = RUNBOOKS[step_id](runner, refaire=refaire)
         except (OSError, RuntimeError, ValueError, KeyboardInterrupt) as error:
             runner.record("Exécution du runbook", False, str(error) or type(error).__name__)
         if not runner.checks:
@@ -110,7 +113,8 @@ def execute(step, state, *, refaire, rapport):
             "checks": runner.checks, "artefacts": runner.artefacts,
         }
         write_json_atomic(step_out / "resultat.json", result)
-        state[step_id] = verdict
+        # A refused repeat must preserve the shutdown recorded for demarrer-labo.sh.
+        state[step_id] = "fait" if step_id == "E13" and previously_done and trial_started is False else verdict
         write_json_atomic(OUT / "etat.json", state)
         runner.log(f"Verdict : {verdict} | {result['fin']}")
         runner.event("done" if verdict == "fait" else "error", f"{step_id} — {verdict}")
