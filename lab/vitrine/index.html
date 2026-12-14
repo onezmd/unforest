@@ -1,899 +1,738 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>unforest — l’équipe d’agents</title>
-  <meta name="claude:search" content="Open space en pixel art des huit agents d’unforest, qui migrent une PME de Microsoft vers l'open source : état réel de chaque étape du plan validé et derniers événements.">
-  <meta name="theme-color" content="#201a17">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&amp;family=Silkscreen&amp;display=swap">
+  <meta name="theme-color" content="#0b0b0c">
+  <title>unforest — la traversée</title>
   <style>
-    * { box-sizing: border-box; min-width: 0; }
-
-    :root, :root[data-theme], body[data-theme] {
+    :root {
       color-scheme: dark;
-      --background: #201a17;
-      --surface: #2b231e;
-      --border: #514035;
-      --text: #f0dfc7;
-      --subtle: #c3ad97;
-      --accent: #e9b875;
-      background: var(--background);
+      --bg: #0b0b0c;
+      --surface: #111113;
+      --line: #27272b;
+      --text: #ebebed;
+      --muted: #a0a0a8;
+      --verified: #80b69d;
+      --running: #d2ad71;
+      --failed: #e48d90;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+      font: 14px/1.5 Inter, system-ui, sans-serif;
+      background: var(--bg);
       color: var(--text);
     }
-
-    body {
-      margin: 0;
-      background: var(--background);
-      font: 400 1rem/1.45 "Pixelify Sans", ui-monospace, monospace;
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    main { width: min(100% - 64px, 1360px); margin: 0 auto; padding: 38px 0 24px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(24px, 3.2vw, 36px); letter-spacing: -.055em; font-weight: 580; line-height: 1.15; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:disabled { opacity: .48; cursor: default; }
+    :focus-visible { outline: 2px solid #e1e1e6; outline-offset: 3px; }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); }
+    .verified, [data-state="fait"] { --status: var(--verified); }
+    [data-state="en cours"], [data-state="non confirme"] { --status: var(--running); }
+    [data-state="echec"] { --status: var(--failed); }
+    .status { color: var(--status, var(--muted)); }
+    .top, .timeline-head, .caption, .panel-top, .range-line { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+    .top { align-items: end; margin-bottom: 23px; }
+    #counter { margin-top: 7px; color: var(--muted); }
+    #counter strong { color: var(--verified); font-weight: 600; }
+    .source { text-align: right; }
+    #domain { font-size: 13px; }
+    #source, #demo { font-size: 12px; color: var(--muted); }
+    #demo { padding: 8px 13px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 6px; }
+    .board, .timeline { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+    .board { position: relative; }
+    .banks { display: grid; grid-template-columns: 39% 22% 39%; min-height: 76px; border-bottom: 1px solid var(--line); }
+    .bank { padding: 13px 15px 11px; min-width: 0; }
+    .bank h2 { font-size: 14px; font-weight: 550; }
+    .bank h2 span { color: var(--muted); font-weight: 400; }
+    .bank[data-power="off"] { opacity: .5; }
+    .passage { text-align: center; background: #0e0e10; border-inline: 1px solid var(--line); }
+    .passage h2 { color: var(--muted); font-size: 12px; letter-spacing: .075em; text-transform: uppercase; }
+    .target { text-align: right; }
+    .bank-meta { display: flex; flex-wrap: wrap; gap: 4px; justify-content: inherit; margin-top: 5px; }
+    .target .bank-meta { justify-content: end; }
+    .passage .bank-meta { justify-content: center; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 5px; border: 1px solid #333337; border-radius: 4px; font-size: 11px; line-height: 1.45; color: var(--status, var(--muted)); }
+    button.badge { background: #18181b; }
+    button.badge:hover { border-color: var(--status, var(--muted)); }
+    .graph-wrap { overflow: auto; max-height: 58vh; background: #101012; }
+    #graph { display: block; width: 100%; min-width: 350px; }
+    .channel { fill: #0d0d0f; }
+    .bank-edge { stroke: #2b2b30; stroke-dasharray: 2 5; }
+    .lane-rule { stroke: #222226; }
+    .lane-label { fill: #aaaab2; font-size: 12px; font-weight: 530; }
+    .lane-count { fill: #8e8e97; font: 11px var(--mono); }
+    .left-tint { fill: #0b0b0c; opacity: .54; }
+    .link { fill: none; stroke: #505058; stroke-width: .8; opacity: .42; pointer-events: none; }
+    .link[data-state="fait"] { stroke: var(--verified); opacity: .35; }
+    .link[data-state="echec"] { stroke: var(--failed); }
+    .link.denied { stroke-dasharray: 2 3; }
+    .link.lit { stroke: var(--verified); opacity: .78; stroke-width: 1.35; }
+    .link.highlight { stroke: var(--status, #c0c0c9); opacity: .95; stroke-width: 1.25; }
+    .link.denied.highlight { stroke: var(--failed); }
+    .link.dim { opacity: .12; }
+    .object { color: var(--status, #9696a0); cursor: pointer; outline: none; }
+    .object.dim { opacity: .48; }
+    .object .hit { fill: transparent; }
+    .object .focus { fill: none; stroke: transparent; }
+    .object:is(:focus-visible, .selected, :hover) .focus { stroke: currentColor; }
+    .object .shape { fill: currentColor; stroke: #101012; stroke-width: 1.15; }
+    .object .ring { fill: #101012; stroke: currentColor; stroke-width: 1.3; }
+    .object[data-disabled="true"] .shape { fill: #101012; stroke: currentColor; }
+    .object .review { fill: var(--verified); stroke: var(--bg); stroke-width: 1; }
+    .object.lit .shape { stroke: var(--verified); stroke-width: 1.8; }
+    .pulse { fill: var(--verified); pointer-events: none; }
+    .caption { flex-wrap: wrap; gap: 6px 12px; padding: 9px 13px; min-height: 40px; border-top: 1px solid var(--line); font-size: 12px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 13px; color: var(--muted); }
+    .legend span, #finale { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--status, #85858e); }
+    #hover-name { overflow-wrap: anywhere; }
+    .panel { position: absolute; z-index: 2; top: 8px; right: 8px; bottom: 8px; width: min(350px, calc(100% - 16px)); overflow: auto; border: 1px solid #37373d; border-radius: 8px; background: #141416; padding: 15px; }
+    .panel-top { align-items: start; }
+    .panel-top > div { min-width: 0; }
+    #object-type { color: var(--muted); font-size: 12px; }
+    #object-name { overflow-wrap: anywhere; font-size: 19px; line-height: 1.25; letter-spacing: -.025em; font-weight: 570; }
+    .close, .replay { border: 1px solid #37373d; border-radius: 6px; background: #1b1b1e; }
+    .close { flex: none; width: 32px; height: 32px; }
+    .close:hover, .replay:hover:not(:disabled) { background: #26262a; }
+    dl { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1fr); gap: 6px 12px; font-size: 12px; margin: 14px 0; }
+    dt { color: var(--muted); }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    .panel-step { border-top: 1px solid var(--line); padding-top: 11px; margin-top: 14px; }
+    .panel-step h3 { font-size: 13px; font-weight: 560; margin: 0; }
+    .panel-step p, .checks { font-size: 12px; }
+    .checks { list-style: none; margin: 6px 0 0; padding: 0; }
+    .checks li { display: flex; align-items: baseline; gap: 8px; justify-content: space-between; padding: 4px 0; }
+    .checks .status { white-space: nowrap; }
+    .timeline { margin-top: 12px; padding: 12px 13px 10px; }
+    .timeline-head { min-height: 44px; margin-bottom: 9px; }
+    .timeline h2 { font-size: 13px; font-weight: 570; }
+    #step-meta { font-size: 12px; margin-top: 2px; }
+    .replay { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 104px; min-height: 36px; padding: 4px 9px; font-size: 12px; }
+    .replay svg { flex: none; }
+    #steps { display: grid; grid-template-columns: repeat(17, minmax(0, 1fr)); gap: 4px; }
+    #steps button { min-width: 0; min-height: 39px; border: 1px solid transparent; border-radius: 5px; background: #161618; color: var(--status, var(--muted)); padding: 0; font: 11px var(--mono); }
+    #steps button::after { display: block; content: ""; width: 56%; height: 2px; background: var(--status, #48484f); margin: 4px auto 0; }
+    #steps button:hover, #steps [aria-current="step"] { border-color: #67676f; background: #222225; }
+    .range-line { margin-top: 8px; font: 11px var(--mono); color: var(--muted); }
+    #cursor { flex: 1; min-width: 0; margin: 0; height: 23px; accent-color: #a4a4ab; cursor: pointer; }
+    #empty { padding: 24px; text-align: center; }
+    @media (max-width: 850px) {
+      main { width: calc(100% - 32px); padding-top: 24px; }
+      .bank { padding-inline: 9px; }
     }
-
-    main { max-width: 1256px; margin: 0 auto; padding: 38px 16px 28px; }
-    header { margin: 0 0 24px; }
-    h1 { margin: 0; font-size: clamp(2rem, 4vw, 2.5rem); font-weight: 600; line-height: 1.05; }
-    header p { margin: 7px 0 0; color: var(--subtle); }
-    .layout { display: grid; gap: 20px; align-items: start; }
-
-    .frame {
-      display: grid;
-      justify-items: center;
-      overflow: hidden;
-      background: #312722;
-      box-shadow: 0 0 0 1px #685145, 0 3px 0 1px #120f0d;
-    }
-
-    canvas {
-      display: block;
-      width: 384px;
-      height: 184px;
-      image-rendering: pixelated;
-      touch-action: manipulation;
-    }
-
-    .agents {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 4px;
-      margin: 12px 0 0;
-    }
-
-    button {
-      font: inherit;
-      font-size: clamp(.75rem, 3.5vw, 1rem);
-      color: var(--subtle);
-      min-height: 44px;
-      border: 1px solid var(--border);
-      border-radius: 0;
-      background: var(--surface);
-      padding: 3px 1px;
-      overflow-wrap: anywhere;
-      cursor: pointer;
-      box-shadow: inset 0 -2px #1a1512;
-    }
-
-    button:hover { color: var(--text); border-color: #9a7b61; }
-    button[aria-pressed="true"] { background: #412f22; color: #ffe0aa; border-color: var(--accent); }
-    button:focus-visible { outline: 2px solid #fff0cf; outline-offset: 2px; position: relative; z-index: 1; }
-
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-top: 2px solid var(--accent);
-      padding: 16px 17px 17px;
-      box-shadow: 0 3px #15110e;
-    }
-
-    .panel h2 { font-size: 1.85rem; line-height: 1; margin: 0 0 9px; font-weight: 600; }
-    .state { display: flex; align-items: center; gap: 8px; margin: 0; color: #ead2ae; }
-    .dot { width: 7px; height: 7px; flex: 0 0 7px; background: #a4b899; }
-    .dot[data-state="en pause"] { background: #d3a163; }
-    .dot[data-state="hors ligne"] { background: #ad8881; }
-    .dot[data-state="prévu"] { background: var(--accent); }
-    .dot[data-state="en attente"] { background: #8e8378; }
-    .dot[data-state="échec"] { background: #d9644f; }
-    .dot[data-state="fini"] { background: #7fb3a3; }
-    .role { margin: 16px 0; }
-    dl { display: grid; gap: 8px; margin: 0; padding: 13px 0; border-block: 1px solid var(--border); }
-    dl div { display: grid; grid-template-columns: 67px 1fr; gap: 10px; }
-    dt { color: var(--subtle); }
-    dd { margin: 0; }
-    .note { margin: 13px 0 0; color: var(--subtle); }
-    .disclaimer { margin: 11px 1px 0; font-size: .875rem; color: var(--subtle); }
-
-    .steps, .feed { margin-top: 30px; }
-    .steps h2, .feed h2 { font-size: 1.15rem; margin: 0 0 12px; font-weight: 600; }
-    #steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
-    #steps li { display: grid; grid-template-columns: 2.6em 1fr; gap: 2px 8px; align-items: baseline; background: var(--surface); border: 1px solid var(--border); border-left: 3px solid #8e8378; padding: 7px 10px; font-size: .9rem; }
-    #steps li[data-state="fait"] { border-left-color: #7fb3a3; }
-    #steps li[data-state="echec"] { border-left-color: #d9644f; }
-    #steps li[data-state="en cours"] { border-left-color: var(--accent); }
-    #steps b { font-weight: 600; }
-    #steps small { grid-column: 2; color: var(--subtle); font-size: .8rem; }
-    #feed { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
-    #feed li { display: grid; grid-template-columns: 9.5em 7.5em 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: .9rem; }
-    #feed time, #feed .who { color: var(--subtle); }
-    #feed .msg { overflow-wrap: anywhere; }
-    @media (max-width: 600px) { .agents { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 600px) { #feed li { grid-template-columns: 1fr; gap: 2px; } }
-
-    @media (min-width: 900px) {
-      main { padding: 48px 20px 32px; }
-      .layout { grid-template-columns: minmax(0, 1fr) clamp(238px, 22vw, 270px); }
-      .agents { gap: 8px; }
-    }
-
-    @media (max-width: 359px) {
-      main { padding-top: 24px; }
-      .agents { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      button { font-size: 1rem; }
+    @media (max-width: 600px) {
+      main { width: calc(100% - 20px); }
+      .top { align-items: start; flex-direction: column; gap: 8px; }
+      .source { text-align: left; }
+      #steps { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+      .bank h2 span { display: block; font-size: 11px; }
+      .bank-meta { margin-top: 3px; }
+      .timeline-head { align-items: start; }
     }
   </style>
 </head>
 <body>
   <main>
-    <header>
-      <h1>unforest : l’équipe qui fait quitter Microsoft à une PME</h1>
-      <p id="subtitle">8 agents, un plan validé, un labo qui tourne pour de vrai.</p>
-    </header>
-    <div class="layout">
+    <header class="top">
       <div>
-        <div class="frame" id="frame">
-          <canvas id="office" width="384" height="184" role="img"
-            aria-label="Bureau en pixel art avec les huit agents d’unforest à leur poste. Les boutons ci-dessous donnent accès à leurs fiches."></canvas>
-        </div>
-        <nav class="agents" id="agents" aria-label="Choisir un agent"></nav>
+        <h1>unforest — la traversée</h1>
+        <p id="counter" aria-live="polite"></p>
       </div>
-      <aside aria-labelledby="name">
-        <section class="panel" id="panel" aria-live="polite" aria-atomic="true">
-          <h2 id="name"></h2>
-          <p class="state"><span class="dot" id="dot" aria-hidden="true"></span><span id="status"></span></p>
-          <p class="role" id="role"></p>
-          <dl>
-            <div><dt>Étapes</dt><dd id="schedule"></dd></div>
-            <div><dt>Dernier</dt><dd id="host"></dd></div>
-          </dl>
-          <p class="note" id="note"></p>
-        </section>
-        <p class="disclaimer" id="releve"></p>
+      <div class="source">
+        <p id="domain" class="mono"></p>
+        <p id="source"></p>
+      </div>
+    </header>
+    <p id="demo" hidden>Démonstration : objets du jeu de test, état saisi à la main</p>
+    <p id="empty" class="board muted" hidden>Aucun relevé. Générer <span class="mono">donnees.js</span> avec <span class="mono">exporter.py</span>.</p>
+    <section class="board" id="board" aria-label="Carte de la migration" hidden>
+      <header class="banks">
+        <div class="bank" id="dc01">
+          <h2><b class="mono">DC01</b> <span>· Windows Server 2022</span></h2>
+          <div class="bank-meta"><span class="badge" id="power" hidden>éteint</span></div>
+        </div>
+        <div class="bank passage">
+          <h2>Passage</h2>
+          <div class="bank-meta" id="rollback"><span class="badge" id="rollback-label" data-state="echec" hidden>retour arrière</span></div>
+        </div>
+        <div class="bank target">
+          <h2><b class="mono">dc02</b> <span>· Samba</span></h2>
+          <div class="bank-meta" id="target-nodes">
+            <button type="button" class="badge verified" data-service="E10" hidden>durci</button>
+            <button type="button" class="badge verified" data-service="E17" hidden>documenté</button>
+          </div>
+        </div>
+      </header>
+      <div class="graph-wrap" id="graph-wrap">
+        <svg id="graph" role="group" aria-label="Objets du domaine entre les rives Windows et Samba">
+          <g id="banks-layer" aria-hidden="true"></g>
+          <g id="links" aria-hidden="true"></g>
+          <g id="objects"></g>
+          <g id="pulses" aria-hidden="true"></g>
+        </svg>
+      </div>
+      <footer class="caption">
+        <div class="legend" aria-label="Légende">
+          <span><i class="dot" aria-hidden="true"></i> À la source</span>
+          <span data-state="fait"><i class="dot" aria-hidden="true"></i> Vérifié</span>
+          <span data-state="en cours"><i class="dot" aria-hidden="true"></i> En cours</span>
+          <span data-state="echec"><i class="dot" aria-hidden="true"></i> Retour arrière</span>
+          <span id="review-legend" class="badge verified" hidden><i class="dot" aria-hidden="true"></i> Revu</span>
+        </div>
+        <span id="hover-name" class="mono" hidden></span>
+        <span id="finale" class="verified status" hidden><i class="dot" aria-hidden="true"></i><span id="finale-label">Lundi matin</span></span>
+      </footer>
+      <aside class="panel" id="panel" aria-labelledby="object-name" hidden>
+        <div class="panel-top">
+          <div><p id="object-type"></p><h2 id="object-name"></h2></div>
+          <button type="button" class="close" id="close" aria-label="Fermer la fiche">×</button>
+        </div>
+        <dl id="attributes"></dl>
+        <div id="object-stages"></div>
       </aside>
-    </div>
-    <section class="steps" aria-labelledby="steps-title">
-      <h2 id="steps-title">Le plan validé, étape par étape</h2>
-      <ol id="steps"></ol>
     </section>
-    <section class="feed" aria-labelledby="feed-title">
-      <h2 id="feed-title">Ce que les agents viennent de faire</h2>
-      <ul id="feed"></ul>
+    <section class="timeline" id="timeline" aria-label="Chronologie" hidden>
+      <div class="timeline-head">
+        <div><h2 id="step-title"></h2><p id="step-meta" class="status"></p></div>
+        <button type="button" class="replay" id="replay">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2 6a5 5 0 1 1 1 4M2 2v4h4" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span id="replay-label">Rejouer</span>
+        </button>
+      </div>
+      <div id="steps" role="group" aria-label="Étapes du plan"></div>
+      <div class="range-line">
+        <label for="cursor">Départ</label>
+        <input type="range" id="cursor" min="0" value="0" aria-label="Position dans la chronologie">
+        <span>Fin du plan</span>
+      </div>
     </section>
   </main>
-
   <script src="donnees.js"></script>
   <script>
-  {
-    const DATA = window.N9LA || { etapes: [], etat: {}, evenements: [], genere_le: null, source: "aucune donnée" };
-    const AGENTS = [
-      { id: "inventaire", name: "inventaire", prop: "khada3", x: 48, y: 80,
-        role: "Lit tout le Windows de la PME sans rien toucher : comptes, groupes, règles, partages, droits. Claude en tire un rapport.",
-        look: { coat: "#788b7d", shade: "#4b6158", hair: "#393c34", skin: "#bf8e6e", glasses: true },
-        lines: ["Je relis l’annuaire.", "18 comptes, 6 règles.", "Rapport écrit pour l’architecte."] },
-      { id: "architecte", name: "architecte", prop: "fantome", x: 144, y: 80,
-        role: "Dessine la cible et l’ordre des étapes. Des garde-fous vérifient le plan ; un humain le valide.",
-        look: { coat: "#c6c8c0", shade: "#8d9b99", hair: "#dae0d4", skin: "#e8d9c3", hood: true },
-        lines: ["Le plan tient en 17 étapes.", "Garde-fous : tout est couvert.", "J’attends la validation."] },
-      { id: "construction", name: "construction", prop: "sa7bi", x: 240, y: 80,
-        role: "Monte et contrôle les machines de la cible : Samba, serveur de fichiers, réseau.",
-        look: { coat: "#648c9b", shade: "#3d5d72", hair: "#533a2e", skin: "#d7a47e", phone: true },
-        lines: ["Je contrôle la réplication.", "DNS identique des deux côtés.", "Le conteneur démarre."] },
-      { id: "migrateur", name: "migrateur", prop: "flouss", x: 336, y: 80,
-        role: "Déplace ce qui compte : rôles du domaine, fichiers des règles, partages et leurs droits.",
-        look: { coat: "#c29a62", shade: "#866641", hair: "#694837", skin: "#a87154", glasses: true },
-        lines: ["Samba devient le chef.", "Empreintes identiques.", "Je copie sans rien casser."] },
-      { id: "testeur", name: "testeur", prop: "douar", x: 48, y: 135,
-        role: "Rejoue les gestes des employés avant et après la migration, et compare.",
-        look: { coat: "#7d6f9b", shade: "#544a72", hair: "#2f2a33", skin: "#d6a88a" },
-        lines: ["Julien ouvre-t-il Commercial ?", "Avant, après : je compare.", "Personne n’a perdu ses droits."] },
-      { id: "securite", name: "sécurité", prop: "siege", x: 144, y: 135,
-        role: "Attaque la cible sans rien casser et l’audite avec le guide d’hygiène de l’ANSSI.",
-        look: { coat: "#984c46", shade: "#623c3b", hair: "#503130", skin: "#c79c84", hood: true },
-        lines: ["Historique des mots de passe à 0 ?", "Je teste les comptes à privilèges.", "Je relis le guide ANSSI."] },
-      { id: "retour-arriere", name: "secours", prop: "khada3", x: 240, y: 135,
-        role: "Prend une photo de tout avant chaque étape risquée, et sait revenir en arrière.",
-        look: { coat: "#5f7a6a", shade: "#3f5247", hair: "#6b4a3a", skin: "#e0b796", cap: "#3f5247" },
-        lines: ["Instantané avant-fsmo pris.", "Le script de retour est prêt.", "Je garde la sortie de secours."] },
-      { id: "redacteur", name: "rédacteur", prop: "fantome", x: 336, y: 135,
-        role: "Écrit le dossier technique et le guide des utilisateurs à la fin.",
-        look: { coat: "#a7896b", shade: "#6f5a45", hair: "#3b2b25", skin: "#c99a7c" },
-        lines: ["Je prépare le dossier.", "Un schéma vaut mieux.", "Le guide sera simple."] }
-    ];
-    const NAMES = Object.fromEntries(AGENTS.map(agent => [agent.id, agent.name]));
-    const LABEL = { fait: "fait", echec: "échec", "en cours": "en cours", "à faire": "à faire" };
-    for (const agent of AGENTS) {
-      const steps = DATA.etapes.filter(step => step.agent === agent.id);
-      const states = steps.map(step => DATA.etat[step.id] || "à faire");
-      const events = DATA.evenements.filter(event => event.agent === agent.id);
-      const last = events[events.length - 1];
-      if (agent.id === "inventaire") agent.status = DATA.inventaire_fait ? "fini" : "en attente";
-      else if (agent.id === "architecte") agent.status = DATA.plan_approuve ? "fini" : "au travail";
-      else if (states.includes("en cours")) agent.status = "au travail";
-      else if (states.length && states[states.length - 1] === "echec" || states.includes("echec")) agent.status = "échec";
-      else if (states.length && states.every(state => state === "fait")) agent.status = "fini";
-      else agent.status = "en attente";
-      agent.schedule = steps.length ? steps.map(step => step.id + " " + (LABEL[DATA.etat[step.id]] || "à faire")).join(" · ") : "avant le plan";
-      agent.host = last ? new Date(last.ts).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "—";
-      agent.note = last ? last.message : "Pas encore d’événement relevé.";
-      const recent = events.slice(-3).map(event => event.message.split("\n")[0]).filter(text => text.length <= 42);
-      if (recent.length) agent.lines = recent;
+  (() => {
+    const $ = id => document.getElementById(id);
+    const data = window.UNFOREST;
+    if (!data) {
+      $("empty").hidden = false;
+      return;
     }
 
-    const byId = id => document.getElementById(id);
-    const canvas = byId("office");
-    const ctx = canvas.getContext("2d");
-    const frame = byId("frame");
-    const navigation = byId("agents");
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const W = canvas.width;
-    const H = canvas.height;
-    const ink = "#332624";
-    const cream = "#f4dfb6";
-    const accent = "#ebbd79";
-    let selected = 0;
-    let ready = false;
-    let minute = -1;
-    let elapsed = 0;
-    let lastFrame = 0;
-    let lastDraw = 0;
-    let animationId = 0;
-    let clockId = 0;
-    let nextBubble = 2200;
-    let bubble = null;
-    let nextCoffee = 16000;
-    let walker = null;
-    let labelFont = '8px "Silkscreen", monospace';
-    let bubbleFont = '12px "Pixelify Sans", monospace';
-    const textCache = new Map();
-
-    function rect(x, y, w, h, color) {
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, w, h);
-    }
-
-    function px(x, y, color) { rect(x, y, 1, 1, color); }
-
-    function sprite(x, y, rows, colors) {
-      rows.forEach((row, dy) => {
-        for (let dx = 0; dx < row.length; dx += 1) {
-          const color = colors[row[dx]];
-          if (color) px(x + dx, y + dy, color);
-        }
-      });
-    }
-
-    function line(x, y, endX, endY, color) {
-      const dx = Math.abs(endX - x);
-      const dy = -Math.abs(endY - y);
-      const sx = x < endX ? 1 : -1;
-      const sy = y < endY ? 1 : -1;
-      let error = dx + dy;
-      while (true) {
-        px(x, y, color);
-        if (x === endX && y === endY) break;
-        const twice = 2 * error;
-        if (twice >= dy) { error += dy; x += sx; }
-        if (twice <= dx) { error += dx; y += sy; }
-      }
-    }
-
-    function pixelText(value, font, color, baseline) {
-      const key = font + color + value;
-      if (textCache.has(key)) return textCache.get(key);
-      const bitmap = document.createElement("canvas");
-      const pen = bitmap.getContext("2d", { willReadFrequently: true });
-      pen.font = font;
-      bitmap.width = Math.ceil(pen.measureText(value).width) + 2;
-      bitmap.height = 15;
-      pen.font = font;
-      pen.fillStyle = color;
-      pen.fillText(value, 1, baseline + 3);
-      const pixels = pen.getImageData(0, 0, bitmap.width, bitmap.height);
-      for (let i = 3; i < pixels.data.length; i += 4) {
-        pixels.data[i] = pixels.data[i] >= 100 ? 255 : 0;
-      }
-      pen.putImageData(pixels, 0, 0);
-      textCache.set(key, bitmap);
-      return bitmap;
-    }
-
-    function skyStyle(hour) {
-      if (hour < 6 || hour >= 21) return ["#202d45", "#293954", "#384763", "#40475a", "#292f42", "#dfcda9"];
-      if (hour < 9) return ["#748398", "#ad9599", "#d9a598", "#e7b78e", "#6e6470", "#f6d5aa"];
-      if (hour < 17) return ["#829ca7", "#97b0b3", "#adc1be", "#c5cbc0", "#6e777b", "#f1dfb8"];
-      return ["#646d84", "#917b86", "#bb8b83", "#d49a7b", "#594f60", "#f1bd86"];
-    }
-
-    function windows(hour) {
-      const [top, high, low, horizon, roof, sun] = skyStyle(hour);
-      rect(10, 7, 176, 38, "#3d302a");
-      rect(12, 9, 172, 33, top);
-      rect(12, 17, 172, 9, high);
-      rect(12, 26, 172, 9, low);
-      rect(12, 35, 172, 7, horizon);
-      const night = hour < 6 || hour >= 21;
-      if (night) {
-        for (const [x, y] of [[21, 14], [41, 22], [75, 12], [95, 17], [126, 14], [171, 24]]) px(x, y, "#c0ad9a");
-        sprite(149, 12, [".mmm.", "mmm..", "mm...", "mm...", "mmm..", ".mmmm"], { m: sun });
-      } else {
-        const x = hour < 9 ? 31 : hour < 17 ? 95 : 153;
-        const y = hour < 9 || hour >= 17 ? 22 : 13;
-        rect(x + 2, y, 5, 9, sun);
-        rect(x, y + 2, 9, 5, sun);
-        rect(22, 18, 19, 1, high);
-        rect(121, 21, 20, 2, low);
-        rect(126, 19, 8, 2, low);
-      }
-      for (const [x, width, height, pitch] of [
-        [12, 18, 9, 3], [30, 14, 14, 4], [44, 21, 10, 4], [65, 17, 7, 2],
-        [82, 16, 11, 3], [98, 21, 7, 2], [119, 17, 12, 4], [136, 13, 9, 2],
-        [149, 20, 14, 4], [169, 15, 8, 3]
-      ]) {
-        const y = 42 - height;
-        rect(x, y + pitch, width, height - pitch, roof);
-        for (let step = 0; step < pitch; step += 1) rect(x + step + 1, y + pitch - step - 1, width - 2 * (step + 1), 1, roof);
-        rect(x + width - 5, y - 2, 2, 4, roof);
-        rect(x + 4, y + 2, 2, 3, high);
-        rect(x + 5, y + pitch + 3, 2, 2, night ? "#ad8a66" : low);
-        rect(x + 11, y + pitch + 3, 2, 2, night ? "#776459" : high);
-      }
-      for (const x of [68, 126]) {
-        rect(x, 8, 4, 36, "#49382e");
-        rect(x, 9, 1, 33, "#a17c60");
-      }
-      rect(10, 8, 176, 1, "#a17c60");
-      rect(8, 43, 180, 2, "#c19a72");
-      rect(8, 45, 180, 2, "#5b4034");
-    }
-
-    function plant(x, y) {
-      rect(x - 6, y + 6, 14, 2, "#513c34");
-      sprite(x - 6, y - 11, [
-        "........g....", "...l...gg....", "..lll..g.gg..", "...ll.lggg...",
-        ".g..l.llg...g", ".gg..lll..ggg", "..g..lg..gg..", "...gg.g.gg...",
-        "....ggggg....", ".....ggg.....", "..ttttttttt..", "..aaaaaaaaa..",
-        "...aabbbbb...", "...aabbbbb...", "...aabbbbb...", "....bbbbb...."
-      ], { g: "#536653", l: "#829173", t: "#d09b76", a: "#ab7558", b: "#885745" });
-    }
-
-    function backWall(date) {
-      rect(0, 0, W, 56, "#897364");
-      rect(0, 0, W, 3, "#6a5449");
-      rect(0, 3, W, 1, "#b49378");
-      rect(0, 48, W, 5, "#756052");
-      rect(0, 53, W, 2, "#b18b6e");
-      rect(0, 55, W, 2, "#523d33");
-      windows(date.getHours());
-      rect(197, 12, 58, 31, "#685145");
-      rect(198, 10, 56, 31, "#594438");
-      rect(200, 12, 52, 26, "#d7cdb6");
-      rect(200, 37, 52, 2, "#b0a387");
-      for (const [x, y, color] of [[205, 16, "#bd8d69"], [205, 22, "#96967b"], [205, 28, "#bd8d69"]]) {
-        rect(x, y, 4, 4, color);
-        rect(x + 7, y + 1, 12, 1, "#807463");
-      }
-      rect(230, 29, 16, 1, "#8c806f");
-      rect(230, 17, 1, 12, "#8c806f");
-      line(232, 26, 237, 22, "#9d7663");
-      line(237, 22, 240, 24, "#9d7663");
-      line(240, 24, 245, 19, "#9d7663");
-      px(245, 19, "#6a574a");
-      rect(231, 39, 5, 1, "#56585b");
-      rect(238, 39, 4, 1, "#a45d4e");
-
-      sprite(264, 9, [
-        "...oooo...", ".ooffffoo.", ".offffffo.", "offffffffo", "offffffffo",
-        "offffffffo", "offffffffo", ".offffffo.", ".ooffffoo.", "...oooo..."
-      ], { o: "#534037", f: "#d5bc95" });
-      for (const [value, divisions, length] of [[date.getHours() + date.getMinutes() / 60, 12, 2], [date.getMinutes(), 60, 3]]) {
-        const angle = value * 2 * Math.PI / divisions;
-        line(269, 14, 269 + Math.round(Math.sin(angle) * length), 14 - Math.round(Math.cos(angle) * length), ink);
-      }
-      sprite(277, 23, ["..oo..", ".oooo.", ".yyyy.", "oyyyyo", "oooooo", "..bb.."],
-        { o: "#634935", y: "#e8b975", b: "#ab896c" });
-    }
-
-    function floor() {
-      rect(0, 56, W, H - 56, "#987254");
-      const boards = ["#9f7859", "#a58060", "#957052", "#a17a5a", "#916c51"];
-      for (let row = 0; row < 17; row += 1) {
-        const y = 57 + row * 8;
-        rect(0, y, W, 1, "#785844");
-        for (let column = 0; column < 14; column += 1) {
-          const x = (column - 1) * 36 + (row * 13) % 36;
-          rect(x + 1, y + 1, 35, 7, boards[(row * 7 + column * 3) % boards.length]);
-          rect(x + 3, y + 1, 20 + (row + column) % 11, 1, "#ad8665");
-          if ((row + column) % 3 === 0) rect(x + 10, y + 4, 7, 1, "#88674e");
-        }
-      }
-      rect(0, 57, W, 2, "#624a3d");
-      rect(0, 59, W, 2, "#85634d");
-      rect(0, 181, W, 3, "#49352c");
-      rect(0, 181, W, 1, "#ba906b");
-    }
-
-    function coffee() {
-      rect(260, 54, 25, 16, "#72523e");
-      rect(259, 52, 23, 8, "#b88a65");
-      rect(259, 59, 23, 2, "#4e3930");
-      rect(260, 61, 21, 7, "#89634b");
-      rect(262, 62, 17, 4, "#a37453");
-      rect(269, 63, 4, 1, "#c9a67c");
-      rect(261, 38, 17, 18, ink);
-      rect(263, 39, 15, 5, "#9d9080");
-      rect(265, 40, 11, 1, "#c9bda4");
-      rect(263, 45, 13, 8, "#544941");
-      rect(267, 45, 4, 2, "#a8886e");
-      px(275, 46, "#d5a261");
-      rect(267, 49, 5, 4, "#dfc9ad");
-      rect(272, 50, 2, 2, "#ac9379");
-      rect(263, 54, 14, 1, "#aaa08d");
-    }
-
-    function rug({ x, y }, active) {
-      rect(x - 34, y + 1, 68, 35, "#654b42");
-      rect(x - 33, y + 2, 66, 32, "#80675a");
-      rect(x - 31, y + 3, 62, 29, "#8d7566");
-      for (let dx = -28; dx < 29; dx += 4) {
-        rect(x + dx, y + 32, 2, 1, "#b0937e");
-        rect(x + dx, y + 4, 2, 1, "#b0937e");
-      }
-      if (active) {
-        rect(x - 35, y, 70, 1, accent);
-        rect(x - 35, y + 36, 70, 1, accent);
-        rect(x - 36, y + 1, 1, 35, accent);
-        rect(x + 35, y + 1, 1, 35, accent);
-      }
-    }
-
-    function chair(x, y, color) {
-      rect(x - 9, y + 26, 19, 5, "#624b42");
-      rect(x - 7, y + 28, 14, 3, "#413330");
-      rect(x - 10, y + 17, 20, 11, ink);
-      rect(x - 8, y + 16, 16, 13, color);
-      rect(x - 8, y + 27, 16, 2, "#564845");
-      rect(x - 11, y + 20, 3, 4, "#a08b77");
-      rect(x + 8, y + 20, 3, 4, "#a08b77");
-      px(x - 6, y + 31, "#362c2b");
-      px(x + 6, y + 31, "#362c2b");
-    }
-
-    function screen(x, y, w, theme, t) {
-      const h = 12;
-      const panels = {
-        fantome: "#33434c", khada3: "#293d3b", siege: "#3d3537",
-        sa7bi: "#354650", flouss: "#343840", douar: "#394640"
-      };
-      rect(x + 2, y + 1, w, h + 1, "#5c4a41");
-      rect(x, y, w, h, ink);
-      rect(x + 1, y + 1, w - 2, 1, "#9b8b7b");
-      rect(x + 2, y + 2, w - 4, 8, panels[theme]);
-      rect(x + Math.floor(w / 2) - 1, y + h, 3, 2, ink);
-      rect(x + Math.floor(w / 2) - 4, y + h + 2, 9, 1, "#554740");
-      px(x + w - 2, y + h - 2, "#bba073");
-
-      if (theme === "khada3") {
-        const cx = x + 10;
-        const cy = y + 6;
-        rect(cx - 6, cy - 3, 13, 1, "#496555");
-        rect(cx - 6, cy + 3, 13, 1, "#496555");
-        rect(cx - 6, cy - 2, 1, 5, "#496555");
-        rect(cx + 6, cy - 2, 1, 5, "#496555");
-        const angle = t / 375;
-        line(cx, cy, cx + Math.round(Math.cos(angle) * 6), cy + Math.round(Math.sin(angle) * 3), "#93b68a");
-        px(cx - 3, cy + 1, "#b0b994");
-        px(cx + 4, cy - 2, "#869d75");
-      } else if (theme === "flouss") {
-        rect(x + 3, y + 8, w - 6, 1, "#56545b");
-        for (let i = 0; i < 5; i += 1) {
-          const bar = 3 + (i * 3 + Math.floor(t / 1300) + x) % 4;
-          const color = i % 3 === 1 ? "#c68476" : "#91aaa0";
-          rect(x + 3 + i * 2, y + bar, 1, 3, color);
-          px(x + 4 + i * 2, y + bar + 1, color);
-        }
-      } else if (theme === "sa7bi") {
-        rect(x + 3, y + 3, 9, 2, "#a9b5b3");
-        px(x + 4, y + 5, "#a9b5b3");
-        rect(x + 9, y + 6, 10, 2, "#8baab6");
-        px(x + 17, y + 8, "#8baab6");
-        if (Math.floor(t / 630) % 2 === 0) px(x + 5, y + 8, "#d8d1b4");
-      } else if (theme === "douar") {
-        rect(x + 2, y + 7, w - 4, 3, "#879374");
-        for (const [dx, dy] of [[4, 4], [10, 5], [16, 4]]) {
-          rect(x + dx, y + dy, 4, 1, "#ca8b6b");
-          rect(x + dx + 1, y + dy + 1, 2, 3, "#d2c3a0");
-        }
-        px(x + 5 + Math.floor(t / 600) % 13, y + 9, cream);
-      } else {
-        const text = theme === "siege" ? "#bf9384" : "#a8bab9";
-        for (let i = 0; i < 3; i += 1) {
-          px(x + 3, y + 3 + i * 2, text);
-          rect(x + 5, y + 3 + i * 2, 6 + (i * 3) % 7, 1, text);
-        }
-        if (Math.floor(t / 500) % 2 === 0) rect(x + 15, y + 7, 2, 1, cream);
-      }
-    }
-
-    function house(x, y, roof, wall) {
-      rect(x + 1, y + 3, 7, 5, wall);
-      rect(x, y + 3, 9, 1, roof);
-      rect(x + 1, y + 2, 7, 1, roof);
-      rect(x + 2, y + 1, 5, 1, roof);
-      rect(x + 3, y, 3, 1, roof);
-      rect(x + 5, y + 5, 2, 3, "#725245");
-      px(x + 2, y + 5, "#f1ce98");
-    }
-
-    function personalObject(id, x, y) {
-      if (id === "fantome") {
-        rect(x - 1, y + 8, 15, 2, "#896247");
-        rect(x, y + 3, 12, 5, "#d6c6a9");
-        rect(x + 2, y + 1, 11, 5, "#f2dfbe");
-        rect(x + 4, y + 2, 7, 1, "#ac9076");
-        rect(x + 4, y + 4, 5, 1, "#ac9076");
-        sprite(x + 12, y + 2, [".oo..", "oggo.", "oggo.", ".oo..", "...oo", "....o"], { o: "#463b37", g: "#b4c3b9" });
-      } else if (id === "khada3") {
-        sprite(x + 3, y - 3, [
-          ".ooooooo.", "occccccco", "occhhccco", "ochhhhcco", "occhhccco",
-          "occccccso", ".occcsso.", "..ocsoo..", "...oo...."
-        ], { o: "#453b39", c: "#859b94", h: "#e4c49b", s: "#647773" });
-        rect(x + 3, y + 7, 9, 2, "#735244");
-      } else if (id === "siege") {
-        rect(x + 1, y + 8, 15, 2, "#745247");
-        sprite(x + 2, y - 2, [
-          "t.t.....t.t", "ttt.....ttt", "ttt.ttt.ttt", "ttttttttttt", "tsttttttstt",
-          "tttttsttttt", "ttttststttt", "tttstttsttt", "tttstttsttt", "tttstttsttt"
-        ], { t: "#ad9d8b", s: "#655452" });
-      } else if (id === "sa7bi") {
-        rect(x + 3, y + 1, 8, 7, "#e1c19d");
-        rect(x + 11, y + 2, 3, 4, "#7f5a48");
-        rect(x + 4, y + 1, 6, 2, "#775448");
-        rect(x + 2, y + 8, 11, 1, "#805b47");
-      } else if (id === "flouss") {
-        for (const [dx, height] of [[3, 5], [9, 8], [14, 3]]) {
-          rect(x + dx, y + 9 - height, 5, height, "#9a693d");
-          rect(x + dx, y + 9 - height, 5, 2, "#e6b56c");
-          rect(x + dx, y + 11 - height, 5, 1, "#bc8b4e");
-        }
-      } else {
-        rect(x, y + 4, 22, 6, "#786b4f");
-        rect(x + 1, y + 4, 20, 4, "#929173");
-        house(x + 1, y - 1, "#a4634e", "#d9ba8d");
-        house(x + 11, y, "#805a54", "#c4ab85");
-        rect(x + 10, y + 6, 2, 3, "#c7a477");
-      }
-    }
-
-    function desk(agent, t, away) {
-      const { x, y, look } = agent;
-      const id = agent.prop || agent.id;
-      rect(x - 30, y + 16, 61, 7, "#6a5145");
-      rect(x - 27, y + 14, 3, 8, "#624439");
-      rect(x + 26, y + 14, 3, 8, "#624439");
-      rect(x - 30, y, 60, 13, "#b88964");
-      rect(x - 32, y + 2, 64, 10, "#bf916a");
-      rect(x - 32, y + 12, 64, 2, "#d1a37c");
-      rect(x - 32, y + 14, 64, 3, "#8c6049");
-      rect(x - 30, y + 17, 61, 1, "#614337");
-      rect(x - 27, y + 4, 18, 1, "#cc9c72");
-      rect(x + 19, y + 10, 10, 1, "#a67a58");
-      if (id === "flouss") {
-        screen(x - 29, y - 12, 17, id, t);
-        screen(x - 10, y - 10, 17, id, t + 430);
-      } else {
-        screen(x - 26, y - 11, 23, id, t);
-      }
-      rect(x - 13, y + 7, 13, 4, "#5e514a");
-      rect(x - 12, y + 7, 11, 1, "#b0a096");
-      for (let i = -11; i < 0; i += 2) px(x + i, y + 9, "#a59a89");
-      personalObject(id, x + (id === "douar" ? 6 : 9), y + 1);
-      chair(x + 4, y, look.shade);
-      if (!away) character(agent, x + 3, y + 6, t, false);
-    }
-
-    function character(agent, x, y, t, walking) {
-      const { look } = agent;
-      const phase = t + agent.x * 17 + agent.y * 11;
-      const still = motion.matches;
-      const bob = still ? 0 : Math.floor(phase / (walking ? 185 : 970)) % 2;
-      const hand = still ? 0 : Math.floor(phase / 260) % 2;
-      const blink = !still && phase % 3400 > 3220;
-      const tone = { o: ink, c: look.coat, d: look.shade, s: look.skin, h: look.hair, l: cream };
-      rect(x - 7, y + 21, 15, 2, "#463633");
-      rect(x - 5, y + 19 + (walking ? hand : 0), 4, 3, look.shade);
-      rect(x + 2, y + 19 + (walking ? 1 - hand : 0), 4, 3, look.shade);
-      sprite(x - 8, y + 10, [
-        ".....oooooo.....", "...oodccccdoo...", "..odccccccccdo..", ".odcclccccccdco.",
-        ".odcccccccccdco.", ".odcddddccccdco.", "..odccccccccdo..", "...oddccccddo...",
-        "....oddddddo....", ".....oooooo....."
-      ], tone);
-      const hy = y + bob;
-      const head = look.hood ? [
-        "....cccccc....", "..cccllccccc..", ".ccclccccccdc.", ".ccloooooccdc.",
-        "cccoossssodddc", "cccosssssocddc", "ccosslsssodddc", ".cdosssscdddc.",
-        ".cddossoodddc.", "..cddddddddc..", "....dddddd...."
-      ] : [
-        "....hhhhhh....", "..hhhhhhhhh...", "..hhhhhhhhhh..", ".hhhshhshhhh..",
-        ".hhssssssshh..", ".hsssssssssh..", "..ssssssssss..", "..sssssssss...",
-        "...sssssss....", "....sssss.....", ".....ddd......"
-      ];
-      sprite(x - 7, hy, head, tone);
-      if (look.cap) {
-        rect(x - 6, hy + 1, 11, 4, look.cap);
-        rect(x - 5, hy, 8, 1, "#c9a878");
-        rect(x - 6, hy + 4, 13, 1, "#654e3f");
-      }
-      const eyeY = hy + 6;
-      if (look.glasses) {
-        rect(x - 4, eyeY - 1, 8, 1, "#493c35");
-        px(x - 4, eyeY, "#493c35");
-        px(x + 3, eyeY, "#493c35");
-      }
-      if (!blink) {
-        px(x - 2, eyeY, ink);
-        px(x + 2, eyeY, ink);
-      }
-      if (!look.hood) px(x, hy + 8, "#754c40");
-      if (look.phone && !walking) {
-        rect(x - 9, y + 12, 4, 6, "#322b30");
-        rect(x - 8, y + 12, 2, 4, "#a8bdbe");
-        rect(x - 9, y + 16, 2, 2, look.skin);
-      } else {
-        rect(x - 8, y + 13 + hand * 2, 3, 2, look.skin);
-      }
-      rect(x + 5, y + 14 - hand * 2, 3, 2, look.skin);
-    }
-
-    function nameplate(agent, active) {
-      const mark = pixelText(agent.name, labelFont, active ? "#3d2c24" : cream, 8);
-      const x = agent.x - Math.floor(mark.width / 2);
-      const y = agent.y - 23;
-      rect(x - 3, y - 1, mark.width + 6, 12, "#513c33");
-      rect(x - 2, y - 1, mark.width + 4, 11, active ? accent : "#49362e");
-      ctx.drawImage(mark, x, y - 3);
-    }
-
-    function speech({ index, line: words }) {
-      const agent = AGENTS[index];
-      const message = pixelText(words, bubbleFont, "#3f3028", 10);
-      const width = message.width + 10;
-      const x = Math.max(3, Math.min(W - width - 3, agent.x - Math.floor(width / 2)));
-      const above = agent.y < 100;
-      const y = above ? agent.y - 42 : agent.y + 30;
-      rect(x + 2, y + 1, width, 15, "#4b382e");
-      rect(x, y, width, 15, "#443128");
-      rect(x + 1, y + 1, width - 2, 13, "#f3dfb8");
-      rect(agent.x - 2, y + (above ? 13 : -1), 5, 3, "#f3dfb8");
-      rect(agent.x - 1, y + (above ? 16 : -2), 3, 1, "#f3dfb8");
-      px(agent.x, y + (above ? 17 : -3), "#f3dfb8");
-      ctx.drawImage(message, x + 5, y - 2);
-    }
-
-    function route({ x, y }) {
-      const aisle = y + 19;
-      const points = [
-        [x + 3, y + 6], [x + 3, aisle], [276, aisle],
-        [276, 60], [266, 53]
-      ];
-      const segments = points.slice(1).map(([toX, toY], i) => {
-        const [fromX, fromY] = points[i];
-        return { fromX, fromY, toX, toY, length: Math.hypot(toX - fromX, toY - fromY) };
-      });
-      return { segments, total: segments.reduce((sum, segment) => sum + segment.length, 0) };
-    }
-
-    function walkPosition(walk) {
-      const { segments, total } = walk.path;
-      const travelled = (elapsed - walk.start) * 0.051;
-      const coffeeBreak = 58;
-      let distance = Math.min(travelled, total, Math.max(0, 2 * total + coffeeBreak - travelled));
-      for (const segment of segments) {
-        if (distance <= segment.length) {
-          const progress = distance / segment.length;
-          return [
-            Math.round(segment.fromX + (segment.toX - segment.fromX) * progress),
-            Math.round(segment.fromY + (segment.toY - segment.fromY) * progress),
-            travelled < total || travelled > total + coffeeBreak
-          ];
-        }
-        distance -= segment.length;
-      }
-      return [266, 53, false];
-    }
-
-    function activity(agent) {
-      const window = agent.activity;
-      return window && agent.status === "au travail" && minute >= window.from && minute <= window.to
-        ? window.label : agent.status;
-    }
-
-    function updateStatus(agent) {
-      const label = activity(agent);
-      const status = byId("status");
-      if (status.textContent !== label) status.textContent = label;
-      byId("dot").dataset.state = label === agent.status ? agent.status : "prévu";
-    }
-
-    function readTime(date) {
-      const now = date.getHours() * 60 + date.getMinutes();
-      if (now !== minute) {
-        minute = now;
-        updateStatus(AGENTS[selected]);
-      }
-    }
-
-    function draw(date = new Date()) {
-      if (!ready || document.hidden) return;
-      readTime(date);
-      const t = motion.matches ? 0 : elapsed;
-      floor();
-      backWall(date);
-      coffee();
-      plant(10, 67);
-      plant(374, 171);
-      AGENTS.forEach((agent, i) => {
-        const active = selected === i;
-        rug(agent, active);
-        desk(agent, t, !motion.matches && walker?.index === i);
-      });
-      if (walker && !motion.matches) {
-        const [x, y, moving] = walkPosition(walker);
-        character(AGENTS[walker.index], x, y, t, moving);
-      }
-      AGENTS.forEach((agent, i) => nameplate(agent, selected === i));
-      if (motion.matches) speech({ index: 5, line: AGENTS[5].lines[0] });
-      else if (bubble && elapsed < bubble.until) speech(bubble);
-    }
-
-    function tick(timestamp) {
-      animationId = 0;
-      if (document.hidden || motion.matches) return;
-      if (lastFrame) elapsed += Math.min(timestamp - lastFrame, 100);
-      lastFrame = timestamp;
-      if (elapsed - lastDraw >= 75) {
-        lastDraw = elapsed;
-        if (elapsed >= nextBubble) {
-          const choices = AGENTS.map((_, i) => i).filter(i => i !== walker?.index && i !== bubble?.index);
-          const index = choices[Math.floor(Math.random() * choices.length)];
-          const lines = AGENTS[index].lines;
-          bubble = { index, line: lines[Math.floor(Math.random() * lines.length)], until: elapsed + 3300 };
-          nextBubble = elapsed + 5300 + Math.random() * 1900;
-        }
-        if (walker && elapsed >= walker.end) walker = null;
-        if (elapsed >= nextCoffee) {
-          const choices = AGENTS.map((_, i) => i).filter(i => !bubble || elapsed >= bubble.until || i !== bubble.index);
-          const index = choices[Math.floor(Math.random() * choices.length)];
-          const path = route(AGENTS[index]);
-          const end = elapsed + (2 * path.total + 58) / 0.051;
-          walker = { index, start: elapsed, end, path };
-          nextCoffee = end + 18000 + Math.random() * 11000;
-        }
-        draw();
-      }
-      animationId = requestAnimationFrame(tick);
-    }
-
-    function scheduleClock() {
-      clockId = setTimeout(() => {
-        draw();
-        scheduleClock();
-      }, 60000 - Date.now() % 60000);
-    }
-
-    function syncLoop() {
-      cancelAnimationFrame(animationId);
-      clearTimeout(clockId);
-      lastFrame = 0;
-      if (!ready || document.hidden) return;
-      draw();
-      if (motion.matches) scheduleClock();
-      else animationId = requestAnimationFrame(tick);
-    }
-
-    function select(index, focus = false) {
-      selected = index;
-      const agent = AGENTS[index];
-      for (const field of ["name", "role", "schedule", "host", "note"]) byId(field).textContent = agent[field];
-      readTime(new Date());
-      updateStatus(agent);
-      buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(i === selected)));
-      if (focus) buttons[index].focus();
-      draw();
-    }
-
-    const buttons = AGENTS.map(({ id, name }, index) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.id = "btn-" + id;
-      button.textContent = name;
-      button.setAttribute("aria-controls", "panel");
-      button.addEventListener("click", () => select(index));
-      return button;
-    });
-    navigation.replaceChildren(...buttons);
-
-    function hitTest(event) {
-      const bounds = canvas.getBoundingClientRect();
-      const x = (event.clientX - bounds.left) * W / bounds.width;
-      const y = (event.clientY - bounds.top) * H / bounds.height;
-      return AGENTS.findIndex(agent =>
-        x >= agent.x - 34 && x <= agent.x + 34 && y >= agent.y - 24 && y <= agent.y + 35
-      );
-    }
-
-    canvas.addEventListener("pointermove", event => {
-      canvas.style.cursor = event.pointerType !== "touch" && hitTest(event) !== -1 ? "pointer" : "";
-    });
-    canvas.addEventListener("pointerleave", () => { canvas.style.cursor = ""; });
-    canvas.addEventListener("click", event => {
-      const index = hitTest(event);
-      if (index !== -1) select(index);
-    });
-    document.addEventListener("keydown", event => {
-      if ((event.key !== "ArrowLeft" && event.key !== "ArrowRight") ||
-          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      event.preventDefault();
-      const direction = event.key === "ArrowRight" ? 1 : -1;
-      select((selected + direction + AGENTS.length) % AGENTS.length, true);
-    });
-
-    const ro = new ResizeObserver(([entry]) => {
-      const scale = Math.max(1, Math.floor(entry.contentRect.width / W));
-      canvas.style.width = W * scale + "px";
-      canvas.style.height = H * scale + "px";
-    });
-    ro.observe(frame);
-    document.addEventListener("visibilitychange", syncLoop);
-    motion.addEventListener("change", syncLoop);
-    {
-      const stepsList = byId("steps");
-      for (const step of DATA.etapes) {
-        const state = DATA.etat[step.id] || "à faire";
-        const li = document.createElement("li");
-        li.dataset.state = state;
-        const id = document.createElement("b"); id.textContent = step.id;
-        const title = document.createElement("span"); title.textContent = step.titre;
-        const meta = document.createElement("small"); meta.textContent = (LABEL[state] || state) + " · " + (NAMES[step.agent] || step.agent);
-        li.append(id, title, meta);
-        stepsList.append(li);
-      }
-      const feed = byId("feed");
-      for (const event of DATA.evenements.slice(-14).reverse()) {
-        const li = document.createElement("li");
-        const time = document.createElement("time"); time.dateTime = event.ts;
-        time.textContent = new Date(event.ts).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "medium" });
-        const who = document.createElement("span"); who.className = "who"; who.textContent = NAMES[event.agent] || event.agent;
-        const msg = document.createElement("span"); msg.className = "msg"; msg.textContent = event.message.split("\n")[0];
-        li.append(time, who, msg);
-        feed.append(li);
-      }
-      const done = DATA.etapes.filter(step => DATA.etat[step.id] === "fait").length;
-      byId("subtitle").textContent = `8 agents · plan validé de ${DATA.etapes.length} étapes · ${done} faites dans le labo.`;
-      byId("releve").textContent = DATA.genere_le
-        ? "Relevé du " + new Date(DATA.genere_le).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) + " (" + DATA.source + ")."
-        : "Aucun relevé : lancer exporter.py.";
-    }
-    select(0);
-
-    const loadFonts = async () => {
-      if (document.fonts) {
-        const results = await Promise.allSettled([document.fonts.load(labelFont), document.fonts.load(bubbleFont)]);
-        await document.fonts.ready;
-        if (results[0].status === "rejected") labelFont = "bold 8px monospace";
-        if (results[1].status === "rejected") bubbleFont = "11px monospace";
-      }
-      ctx.imageSmoothingEnabled = false;
-      ready = true;
-      syncLoop();
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const labels = { "a faire": "À faire", "fait": "Vérifié", "en cours": "En cours", "echec": "Échec",
+      "non confirme": "Contrôles non confirmés" };
+    const kinds = {
+      utilisateur: "Utilisateur", groupe: "Groupe", ou: "Unité d’organisation", "zone-dns": "Zone DNS",
+      dns: "Enregistrement DNS", fsmo: "Rôle FSMO", gpo: "GPO", politique: "Politique du domaine",
+      partage: "Partage", lecteur: "Lecteur pam_mount"
     };
-    void loadFonts();
-  }
+    const attributeNames = {
+      sam: "Identifiant", displayName: "Nom affiché", title: "Fonction", department: "Service", enabled: "Compte actif",
+      adminCount: "adminCount", ou: "Unité d’organisation", groupes: "Groupes", zone: "Zone", type: "Type DNS",
+      cible: "Cible DNS", port: "Port",
+      detenteurSource: "Titulaire dans l’inventaire", reglages: "Réglages", fileCount: "Fichiers recensés",
+      partage: "Partage", minPasswordLength: "Longueur minimale", complexityEnabled: "Complexité",
+      passwordHistoryCount: "Taille de l’historique", minPasswordAge: "Âge minimal", maxPasswordAge: "Âge maximal",
+      lockoutThreshold: "Seuil de verrouillage", lockoutDuration: "Durée de verrouillage",
+      lockoutObservationWindow: "Fenêtre d’observation", maxticketage: "Durée du ticket", maxrenewage: "Renouvellement",
+      maxserviceage: "Durée du ticket de service", maxclockskew: "Décalage d’horloge", ticketvalidateclient: "Validation du client"
+    };
+    const lanes = [
+      ["Utilisateurs", ["utilisateur"]], ["Groupes", ["groupe"]], ["OU & DNS", ["ou", "zone-dns", "dns"]],
+      ["Rôles FSMO", ["fsmo"]], ["Stratégies", ["gpo", "politique"]], ["Partages & lecteurs", ["partage", "lecteur"]]
+    ];
+    const adminGroups = new Set(["domain admins", "enterprise admins", "schema admins", "administrators"]);
+    const stepById = new Map(data.etapes.map(step => [step.id, step]));
+    const positions = new Map();
+    const nodes = new Map();
+    const laneItems = lanes.map(([label, types]) => ({ label, items: data.objets.filter(item => types.includes(item.type)) }));
+    const objects = new Map(laneItems.flatMap(({ items }) => items.map(item => [item.id, item])));
+    const lastEvent = new Map();
+    const terminalEvent = { fait: "done", echec: "error", "en cours": "start" };
+    for (const event of data.evenements) {
+      const step = stepById.get(event.etape);
+      if (step && terminalEvent[step.etat] === event.state && Number.isFinite(Date.parse(event.ts))) {
+        lastEvent.set(step.id, event.ts);
+      }
+    }
+    const timed = data.etapes.filter(step => lastEvent.has(step.id))
+      .sort((a, b) => lastEvent.get(a.id).localeCompare(lastEvent.get(b.id)));
+    const ordered = data.etapes.map(step => lastEvent.has(step.id) ? timed.shift() : step);
+    const stepIndex = new Map(ordered.map((step, index) => [step.id, index + 1]));
+    const checkpoints = ordered.filter(step => step.etat !== "a faire");
+    const current = checkpoints.length ? stepIndex.get(checkpoints.at(-1).id) : 0;
+    const edges = [];
+    let cursor = current;
+    let pending = null;
+    let opened = null;
+    let opener = null;
+    let hovered = null;
+    let focused = null;
+    let replayTimer = null;
+    let playing = false;
+    let graphFrame = 0;
+    let pulseFrame = 0;
+    let litPhase = "";
+    let wasRetired = false;
+    let lastSize = 0;
+
+    function el(name, content, cls) {
+      const element = document.createElement(name);
+      element.textContent = content;
+      if (cls) element.className = cls;
+      return element;
+    }
+
+    function svg(name, attrs = {}) {
+      const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+      for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+      return element;
+    }
+
+    function state(id) {
+      if (id === pending) return "en cours";
+      return stepIndex.get(id) <= cursor ? stepById.get(id).etat : "a faire";
+    }
+
+    function isDone(id) { return state(id) === "fait"; }
+
+    function acl(item) {
+      return item.attributs.groupesAcl || { partage: [], racine: [], refus: [] };
+    }
+
+    function groupPaths(user) {
+      const paths = new Map();
+      const queue = [[user, []]];
+      for (const [item, path] of queue) {
+        for (const edge of item.outgoing) {
+          if (edge.to.type !== "groupe" || paths.has(edge.to.id)) continue;
+          const route = [...path, edge];
+          paths.set(edge.to.id, route);
+          queue.push([edge.to, route]);
+        }
+      }
+      return paths;
+    }
+
+    function visualShape(type) {
+      if (["groupe", "fsmo"].includes(type)) return svg("path", { d: "M0 -5.8 5.8 0 0 5.8 -5.8 0Z", class: "shape" });
+      if (["gpo", "ou", "partage"].includes(type)) return svg("rect", { x: -4.5, y: -4.5, width: 9, height: 9, rx: 1.5, class: "shape" });
+      if (["zone-dns", "politique", "lecteur"].includes(type)) return svg("circle", { r: 4.5, class: "ring" });
+      return svg("circle", { r: type === "dns" ? 3.8 : 4.7, class: "shape" });
+    }
+
+    for (const item of objects.values()) {
+      item.outgoing = [];
+      for (const id of item.liens) {
+        const to = objects.get(id);
+        if (!to) continue;
+        const denied = acl(to).refus.includes(item.nom);
+        const path = svg("path", { class: denied ? "link denied" : "link" });
+        const edge = { from: item, to, path, denied };
+        $("links").append(path);
+        edges.push(edge);
+        item.outgoing.push(edge);
+      }
+      const node = svg("g", { class: "object", tabindex: 0, role: "button", "aria-controls": "panel",
+        "aria-expanded": "false", "data-disabled": item.attributs.enabled === false });
+      const review = svg("circle", { r: 2.8, cx: 5.5, cy: -5.5, class: "review" });
+      node.append(svg("circle", { r: 10, class: "hit" }), svg("circle", { r: 9, class: "focus" }), visualShape(item.type), review);
+      node.addEventListener("pointerenter", () => { hovered = item; highlight(); });
+      node.addEventListener("pointerleave", () => { hovered = null; highlight(); });
+      node.addEventListener("focus", () => { focused = item; highlight(); });
+      node.addEventListener("blur", () => { focused = null; highlight(); });
+      node.addEventListener("click", () => open(item, node));
+      node.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          open(item, node);
+        }
+      });
+      nodes.set(item.id, { node, review });
+      $("objects").append(node);
+    }
+
+    const routes = [];
+    for (const user of objects.values()) {
+      if (user.type !== "utilisateur") continue;
+      const paths = groupPaths(user);
+      const groups = new Set([...paths.keys()].map(id => objects.get(id).nom));
+      user.privileged = Number(user.attributs.adminCount) === 1 || user.attributs.sam?.toLowerCase() === "administrator"
+        || [...groups, ...(user.attributs.groupes || [])].some(name => adminGroups.has(name.toLowerCase()));
+      if (user.attributs.enabled === false) continue;
+      const selectedShares = new Set();
+      for (const [id, path] of paths) {
+        const group = objects.get(id);
+        for (const edge of group.outgoing.filter(edge => edge.to.type === "partage")) {
+          const rule = acl(edge.to);
+          if (selectedShares.has(edge.to.id) || rule.refus.some(name => groups.has(name))) continue;
+          if (!rule.partage.some(name => groups.has(name)) || !rule.racine.some(name => groups.has(name))) continue;
+          selectedShares.add(edge.to.id);
+          routes.push({ edges: [...path, edge], user: user.id });
+        }
+      }
+    }
+
+    function highlight() {
+      const item = hovered || focused || (opened && objects.get(opened.id));
+      const connected = new Set(item ? [item.id] : []);
+      for (const edge of edges) {
+        const related = item && (edge.from === item || edge.to === item);
+        edge.path.classList.toggle("highlight", Boolean(related));
+        edge.path.classList.toggle("dim", Boolean(item && !related));
+        if (related) { connected.add(edge.from.id); connected.add(edge.to.id); }
+      }
+      for (const [id, { node }] of nodes) node.classList.toggle("dim", Boolean(item && !connected.has(id)));
+      $("hover-name").hidden = !item;
+      $("hover-name").textContent = item ? `${item.nom}${item.privileged && isDone("E9") ? " · revu" : ""}` : "";
+    }
+
+    function addAttribute(list, name, value) {
+      if (Array.isArray(value)) value = value.join(", ");
+      if (typeof value === "boolean") value = value ? "Oui" : "Non";
+      if (value !== "" && value != null) list.append(el("dt", name), el("dd", String(value)));
+    }
+
+    function renderPanel() {
+      if (!opened) return;
+      $("object-name").textContent = opened.nom;
+      $("object-type").textContent = `${kinds[opened.type] || opened.type}${opened.privileged && isDone("E9") ? " · revu" : ""}`;
+      const attrs = $("attributes");
+      attrs.replaceChildren();
+      for (const [key, value] of Object.entries(opened.attributs)) {
+        if (attributeNames[key]) addAttribute(attrs, attributeNames[key], value);
+      }
+      if (opened.type === "partage") {
+        const rule = acl(opened);
+        addAttribute(attrs, "ACL du partage", rule.partage);
+        addAttribute(attrs, "ACL à la racine", rule.racine);
+        addAttribute(attrs, "Groupes refusés", rule.refus);
+      }
+      attrs.hidden = !attrs.childElementCount;
+      $("object-stages").replaceChildren();
+      const ids = opened.privileged && state("E9") !== "a faire" ? [opened.etape, "E9"] : [opened.etape];
+      for (const id of ids) {
+        const step = stepById.get(id);
+        const verdict = state(id);
+        const section = el("section", "", "panel-step");
+        const meta = el("p", `${step.agent} · ${labels[verdict]}${verdict === "echec" ? " · retour arrière" : ""}`, "status");
+        meta.dataset.state = verdict;
+        section.append(el("h3", `${id} · ${step.titre}`), meta);
+        if (["fait", "echec", "non confirme"].includes(verdict)) {
+          const list = el("ul", "", "checks");
+          for (const check of step.controles) {
+            const row = el("li", check.nom);
+            const result = el("span", check.ok ? "OK" : "ÉCHEC", "status mono");
+            result.dataset.state = check.ok ? "fait" : "echec";
+            row.append(result);
+            list.append(row);
+          }
+          if (list.childElementCount) section.append(list);
+          else section.append(el("p", data.demo ? "État saisi à la main" : "Aucun contrôle dans le relevé", "muted"));
+        }
+        $("object-stages").append(section);
+      }
+    }
+
+    function open(item, trigger) {
+      opener?.classList.remove("selected");
+      opener?.setAttribute("aria-expanded", "false");
+      opened = item;
+      opener = trigger;
+      trigger.classList.add("selected");
+      trigger.setAttribute("aria-expanded", "true");
+      $("panel").hidden = false;
+      renderPanel();
+      highlight();
+      $("close").focus();
+    }
+
+    function close(restoreFocus = true) {
+      if (!opened) return;
+      $("panel").hidden = true;
+      opener.classList.remove("selected");
+      opener.setAttribute("aria-expanded", "false");
+      if (restoreFocus && !opener.hidden) opener.focus();
+      opened = opener = null;
+      highlight();
+    }
+
+    const services = new Map();
+    for (const [id, name] of [["E6", "fichiers"], ["E8", "poste-test"], ["E10", "dc02"], ["E17", "Documentation"]]) {
+      const existing = document.querySelector(`[data-service="${id}"]`);
+      const button = existing || el("button", name, "badge mono");
+      button.type = "button";
+      button.dataset.service = id;
+      button.setAttribute("aria-controls", "panel");
+      button.setAttribute("aria-expanded", "false");
+      button.addEventListener("click", () => open({ nom: name, type: "Infrastructure", etape: id, attributs: {} }, button));
+      services.set(id, button);
+    }
+
+    function paintGraph() {
+      for (const [id, point] of positions) nodes.get(id).node.setAttribute("transform", `translate(${point.x} ${point.y})`);
+      for (const { from, to, path } of edges) {
+        const a = positions.get(from.id), b = positions.get(to.id);
+        const mid = a.y + (b.y - a.y) / 2;
+        path.setAttribute("d", `M${a.x} ${a.y} C${a.x} ${mid} ${b.x} ${mid} ${b.x} ${b.y}`);
+      }
+    }
+
+    function layout(animate = false) {
+      cancelAnimationFrame(graphFrame);
+      const width = Math.max(350, $("graph-wrap").clientWidth);
+      lastSize = width;
+      const edgeX = Math.round(width * .39);
+      const field = $("banks-layer");
+      const background = svg("rect", { x: edgeX, width: width - 2 * edgeX, class: "channel" });
+      field.replaceChildren(background);
+      const target = new Map();
+      const starts = [0, edgeX, width - edgeX];
+      const widths = [edgeX, width - 2 * edgeX, edgeX];
+      let y = 0;
+      for (const { label, items } of laneItems) {
+        const zones = [[], [], []];
+        for (const item of items) {
+          const verdict = state(item.etape);
+          const reviewed = item.privileged && isDone("E9");
+          zones[verdict === "fait" ? 2 : verdict === "echec" ? 1 : 0].push(item);
+          const { node, review } = nodes.get(item.id);
+          node.dataset.state = verdict;
+          node.setAttribute("aria-label", `${item.nom} · ${kinds[item.type]} · ${labels[verdict]}${reviewed ? " · revu" : ""}`);
+          review.style.display = reviewed ? "" : "none";
+        }
+        const perRow = widths.map(w => Math.max(1, Math.floor((w - 14) / 24)));
+        const baselineRows = Math.max(1, Math.ceil(items.length / perRow[0]));
+        const rows = Math.max(baselineRows, Math.ceil(zones[1].length / perRow[1]));
+        const height = 60 + (rows - 1) * 24;
+        const title = svg("text", { x: width / 2, y: y + 19, class: "lane-label", "text-anchor": "middle" });
+        title.textContent = label;
+        field.append(title);
+        const count = svg("text", { x: width / 2, y: y + height - 7, class: "lane-count", "text-anchor": "middle" });
+        count.textContent = `${zones[2].length}/${items.length}`;
+        field.append(count);
+        zones.forEach((zone, side) => {
+          const columns = perRow[side];
+          zone.forEach((item, index) => {
+            const col = index % columns;
+            const row = Math.floor(index / columns);
+            const rowCount = Math.min(columns, zone.length - row * columns);
+            const x = starts[side] + widths[side] / 2 + (col - (rowCount - 1) / 2) * 24;
+            target.set(item.id, { x, y: y + 36 + row * 24 });
+          });
+        });
+        y += height;
+        field.append(svg("line", { x1: 0, x2: width, y1: y, y2: y, class: "lane-rule" }));
+      }
+      const retired = isDone("E16");
+      if (isDone("E13") && !retired) field.append(svg("rect", { width: edgeX, height: y, class: "left-tint" }));
+      if (retired) {
+        background.setAttribute("x", 0);
+        background.setAttribute("width", width - edgeX);
+      }
+      for (const x of retired ? [width - edgeX] : [edgeX, width - edgeX]) {
+        field.append(svg("line", { x1: x, x2: x, y1: 0, y2: y, class: "bank-edge" }));
+      }
+      background.setAttribute("height", y);
+      $("graph").setAttribute("viewBox", `0 0 ${width} ${y}`);
+      for (const { to, path } of edges) path.dataset.state = state(to.etape);
+      const before = new Map(positions);
+      if (!animate || motion.matches || !before.size) {
+        for (const [id, point] of target) positions.set(id, point);
+        paintGraph();
+        return;
+      }
+      const start = performance.now();
+      function frame(now) {
+        const progress = 1 - (1 - Math.min(1, Math.max(0, now - start) / 620)) ** 3;
+        for (const [id, end] of target) {
+          const origin = before.get(id);
+          positions.set(id, { x: origin.x + (end.x - origin.x) * progress, y: origin.y + (end.y - origin.y) * progress });
+        }
+        paintGraph();
+        if (progress < 1) graphFrame = requestAnimationFrame(frame);
+      }
+      graphFrame = requestAnimationFrame(frame);
+    }
+
+    function finale() {
+      const phase = isDone("E14") ? "E14" : isDone("E11") ? "E11" : "";
+      const ready = phase && isDone("E1") && isDone("E7");
+      $("finale").hidden = !phase;
+      $("finale-label").textContent = phase ? `Lundi matin · ${phase === "E14" ? "après l’arrêt" : "avant l’arrêt"}` : "Lundi matin";
+      const next = ready ? phase : "";
+      if (next === litPhase) return;
+      litPhase = next;
+      cancelAnimationFrame(pulseFrame);
+      $("pulses").replaceChildren();
+      for (const { path } of edges) path.classList.remove("lit");
+      for (const { node } of nodes.values()) node.classList.remove("lit");
+      if (!ready) return;
+      function light(route) {
+        for (const edge of route.edges) {
+          edge.path.classList.add("lit");
+          nodes.get(edge.to.id).node.classList.add("lit");
+        }
+      }
+      if (motion.matches) {
+        routes.forEach(light);
+        return;
+      }
+      const starts = new Map();
+      const pulses = routes.map(route => {
+        if (!starts.has(route.user)) starts.set(route.user, starts.size * 125);
+        const dot = svg("circle", { r: 3, class: "pulse", visibility: "hidden" });
+        $("pulses").append(dot);
+        return { route, dot, delay: starts.get(route.user) };
+      });
+      const start = performance.now();
+      function frame(now) {
+        let alive = false;
+        for (const { route, dot, delay } of pulses) {
+          const time = (now - start - delay) / 440;
+          if (time >= route.edges.length) {
+            if (dot.isConnected) { light(route); dot.remove(); }
+            continue;
+          }
+          alive = true;
+          if (time < 0) continue;
+          const index = Math.floor(time);
+          const path = route.edges[index].path;
+          const point = path.getPointAtLength(path.getTotalLength() * (time - index));
+          dot.setAttribute("cx", point.x);
+          dot.setAttribute("cy", point.y);
+          dot.setAttribute("visibility", "visible");
+        }
+        if (alive) pulseFrame = requestAnimationFrame(frame);
+      }
+      pulseFrame = requestAnimationFrame(frame);
+    }
+
+    const stepButtons = new Map();
+    for (const step of ordered) {
+      const button = el("button", step.id);
+      button.type = "button";
+      button.addEventListener("click", () => seek(stepIndex.get(step.id)));
+      stepButtons.set(step.id, button);
+      $("steps").append(button);
+    }
+    const range = $("cursor");
+    range.max = ordered.length;
+    range.addEventListener("input", () => seek(Number(range.value)));
+
+    function render(animate = false) {
+      const selected = pending ? stepById.get(pending) : ordered[cursor - 1];
+      $("step-title").textContent = selected ? `${selected.id} · ${selected.titre}` : "Départ";
+      $("step-meta").dataset.state = selected ? state(selected.id) : "a faire";
+      $("step-meta").textContent = selected ? `${selected.agent} · ${labels[state(selected.id)]}` : "Avant la migration";
+      range.value = cursor;
+      range.setAttribute("aria-valuetext", $("step-title").textContent);
+      for (const step of data.etapes) {
+        const button = stepButtons.get(step.id);
+        const verdict = state(step.id);
+        button.dataset.state = verdict;
+        button.title = `${step.id} · ${step.titre} · ${labels[verdict]}`;
+        button.setAttribute("aria-label", button.title);
+        if (step === selected) button.setAttribute("aria-current", "step");
+        else button.removeAttribute("aria-current");
+      }
+      const blocked = data.etapes.some(step => state(step.id) === "echec");
+      $("rollback-label").hidden = !blocked;
+      for (const [id, button] of services) {
+        const verdict = state(id);
+        const node = id === "E6" || id === "E8";
+        button.hidden = !(verdict === "fait" || (node && verdict === "echec"));
+        button.dataset.state = verdict;
+        const bank = verdict === "echec" ? $("rollback") : $("target-nodes");
+        if (button.parentNode !== bank) bank.append(button);
+      }
+      if (opener?.hidden) close(false);
+      const off = isDone("E13"), retired = isDone("E16");
+      $("dc01").style.visibility = retired ? "hidden" : "";
+      $("dc01").dataset.power = off ? "off" : "on";
+      $("power").hidden = !off;
+      if (retired !== wasRetired) {
+        const oldNotice = $("retired");
+        if (oldNotice) oldNotice.remove();
+        if (retired) {
+          const notice = el("span", "DC01 retiré", "badge");
+          notice.id = "retired";
+          $("target-nodes").append(notice);
+        }
+        wasRetired = retired;
+      }
+      const total = data.objets.filter(item => isDone(item.etape)).length;
+      $("counter").replaceChildren(el("strong", String(total)), document.createTextNode(` objets sur ${data.objets.length} ont traversé, vérifiés`));
+      $("review-legend").hidden = !isDone("E9");
+      layout(animate);
+      renderPanel();
+      highlight();
+      finale();
+    }
+
+    function stop() {
+      clearTimeout(replayTimer);
+      playing = false;
+      pending = null;
+      $("replay-label").textContent = "Rejouer";
+    }
+
+    function seek(index) {
+      stop();
+      cursor = index;
+      render();
+    }
+
+    $("close").addEventListener("click", () => close());
+    document.addEventListener("keydown", event => { if (event.key === "Escape" && opened) close(); });
+    $("replay").addEventListener("click", () => {
+      if (playing) { seek(cursor); return; }
+      if (motion.matches) { seek(current); return; }
+      playing = true;
+      cursor = 0;
+      $("replay-label").textContent = "Arrêter";
+      render();
+      const interval = 30000 / checkpoints.length;
+      let replayIndex = 0;
+      function next() {
+        const step = checkpoints[replayIndex];
+        pending = step.id;
+        render();
+        replayTimer = setTimeout(() => {
+          cursor = stepIndex.get(step.id);
+          replayIndex += 1;
+          pending = null;
+          if (cursor === current) stop();
+          render(true);
+          if (playing) replayTimer = setTimeout(next, interval - Math.min(720, interval / 2));
+        }, Math.min(720, interval / 2));
+      }
+      replayTimer = setTimeout(next, interval - Math.min(720, interval / 2));
+    });
+    motion.addEventListener("change", () => {
+      if (motion.matches && playing) seek(current);
+      layout();
+      litPhase = "";
+      finale();
+    });
+    $("replay").disabled = !current;
+    $("domain").textContent = data.domaine.nom || "";
+    $("domain").title = Object.values(data.domaine.niveaux).join(" · ");
+    $("source").textContent = `${data.demo ? "Démonstration" : "Données réelles"} · ${data.source}`;
+    $("source").title = new Date(data.genere_le).toLocaleString("fr-FR");
+    $("demo").hidden = !data.demo;
+    $("board").hidden = $("timeline").hidden = false;
+    render();
+    new ResizeObserver(() => {
+      const width = Math.max(350, $("graph-wrap").clientWidth);
+      if (lastSize !== width) layout();
+    }).observe($("graph-wrap"));
+  })();
   </script>
 </body>
 </html>
