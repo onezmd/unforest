@@ -187,7 +187,15 @@ def dns_zone_records(runner, server, zone):
     return records
 
 
+def same_soa_primary(records):
+    # AD-integrated DNS: each controller answers the SOA with itself as primary (seen once dc02 resolved through
+    # itself); the other SOA fields must still match.
+    return {(name, kind, re.sub(r"\bns=[^,]+", "ns=<serveur interrogé>", value) if kind == "SOA" else value)
+            for name, kind, value in records}
+
+
 def compare_dns(left, right):
+    left, right = same_soa_primary(left), same_soa_primary(right)
     detail = [f"DC01 : {len(left)} | DC02 : {len(right)} enregistrement(s) normalisé(s)"]
     for host, difference in (("DC01", left - right), ("DC02", right - left)):
         if difference:
