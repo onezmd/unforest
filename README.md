@@ -33,8 +33,8 @@ See [lab/README.md](lab/README.md) to build it.
 |---|---|
 | E1–E5: survey, backups, FSMO transfer, SYSVOL, domain policies | Run on the lab |
 | E6–E7: file server and shares with ACLs | Written, not yet run |
-| E8–E10: Linux drive mapping, privileged accounts, Samba hardening | Written, not yet run |
-| E11–E17: tests, DC01 shutdown and removal, documentation | To do |
+| E9–E10: privileged accounts, Samba hardening | Written, not yet run |
+| E8, E11–E17: Linux drive mapping, tests, DC01 shutdown and removal, documentation | To do |
 
 Mail (Exchange / Microsoft 365) is out of scope for v1.
 
