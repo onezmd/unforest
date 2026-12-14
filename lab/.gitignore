@@ -1,0 +1,4 @@
+*.iso
+*.log
+.media.*/
+known_hosts*
