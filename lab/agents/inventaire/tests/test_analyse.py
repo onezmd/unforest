@@ -38,7 +38,7 @@ class AnalyseTests(unittest.TestCase):
         self.assertIn("rawXmlBase64", inventory["gpos"][0])  # input untouched
 
     def test_claude_runs_without_tools_or_user_settings(self):
-        source = Path(analyse.__file__).read_text(encoding="utf-8")
+        source = (Path(analyse.__file__).parent.parent / "common" / "llm.py").read_text(encoding="utf-8")
         self.assertIn('"--tools", ""', source)
         self.assertIn('"--setting-sources", ""', source)
         self.assertIn("--system-prompt", source)

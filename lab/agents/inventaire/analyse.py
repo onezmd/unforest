@@ -6,15 +6,15 @@ must cite finding ids that exist; anything else is rejected, so the report canno
 """
 import argparse
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
-import time
 
 HERE = Path(__file__).resolve().parent
-MODEL = os.environ.get("N9LA_MODEL", "sonnet")
+sys.path.insert(0, str(HERE.parent))
+from common import llm  # noqa: E402
+
+MODEL = llm.DEFAULT_MODEL
 
 SYSTEM = """Tu es « Inventaire », le premier agent de n9la, une équipe d'agents qui fait passer une PME de Microsoft \
 (Active Directory, partages Windows, GPO) à des logiciels libres (Samba AD, partages Samba, Nextcloud, postes Linux).
@@ -51,27 +51,11 @@ def compact(inventory):
 
 
 def ask_claude(prompt):
-    if not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
-        raise RuntimeError("Set CLAUDE_CODE_OAUTH_TOKEN: source ~/.config/n9la/claude.env")
-    command = ["claude", "-p", "--model", MODEL, "--tools", "", "--setting-sources", "",
-               "--no-session-persistence", "--output-format", "json", "--system-prompt", SYSTEM]
-    with tempfile.TemporaryDirectory() as empty:  # no project CLAUDE.md can leak in
-        result = subprocess.run(command, input=prompt.encode("utf-8"), capture_output=True,
-                                cwd=empty, timeout=900, check=False)
-    try:
-        envelope = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        raise RuntimeError(f"claude -p failed (exit {result.returncode}): {result.stderr.decode()[-500:]}") from None
-    if envelope.get("is_error"):
-        raise RuntimeError(f"claude -p error: {envelope.get('result', '')[:500]}")
-    return envelope["result"], envelope.get("usage", {})
+    return llm.ask_claude(SYSTEM, prompt, MODEL)
 
 
 def parse_answer(text):
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end < start:
-        raise ValueError("No JSON object in the answer.")
-    answer = json.loads(text[start:end + 1])
+    answer = llm.json_object(text)
     if not isinstance(answer.get("report_markdown"), str) or not isinstance(answer.get("handoff"), dict):
         raise ValueError("Answer lacks report_markdown or handoff.")
     return answer
@@ -91,10 +75,7 @@ def check_grounding(answer, finding_ids):
 
 
 def event(out, state, message):
-    line = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "agent": "inventaire",
-            "state": state, "message": message}
-    with open(out / "events.jsonl", "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+    llm.event(out, "inventaire", state, message)
 
 
 def main(argv=None):
@@ -133,8 +114,7 @@ def main(argv=None):
     event(out, "done", f"Rapport écrit : {kept} tâches pour l'architecte, {len(rejected)} rejetées")
     print(f"Report: {out / 'rapport-inventaire.md'}")
     print(f"Hand-off: {kept} work items kept, {len(rejected)} rejected (ungrounded); "
-          f"tokens in/out: {usage.get('input_tokens', 0) + usage.get('cache_read_input_tokens', 0) + usage.get('cache_creation_input_tokens', 0)}"
-          f"/{usage.get('output_tokens', 0)}")
+          "tokens in/out: %d/%d" % llm.tokens(usage))
     return 0
 
 
