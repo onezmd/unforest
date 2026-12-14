@@ -81,7 +81,7 @@ def container_memory(runner, *, name=NAME):
     return memory_limit(result.stdout)
 
 
-def unique_ip(runner, info, *, name=NAME, ip=IP):
+def unique_ip(runner, info, *, name=NAME, ip=IP, attempts=10, pause=time.sleep):
     if not info or not info.get("State", {}).get("Running"):
         ping = runner.run(["ping", "-c1", "-W1", ip], timeout=5)
         if ping.returncode != 1:
@@ -93,9 +93,16 @@ def unique_ip(runner, info, *, name=NAME, ip=IP):
     mac = (network.get("MacAddress") or "").casefold()
     if network.get("IPAddress") != ip or not mac:
         return False, f"IP ou MAC de {name} absente ou incorrecte sur {NETWORK}."
-    arp = runner.run(["sudo", "-n", "arping", "-b", "-I", BRIDGE, "-c", "2", "-w", "3", ip], timeout=8)
-    replies = {address.casefold() for address in re.findall(
-        rf"(?im)\breply from {re.escape(ip)}\s+\[([0-9a-f:]{{17}})\]", arp.stdout)}
+    # A container that has just started may not answer ARP yet: retry while nothing answers,
+    # but stop at the first reply so a foreign MAC still fails at once.
+    for attempt in range(attempts):
+        if attempt:
+            pause(2)
+        arp = runner.run(["sudo", "-n", "arping", "-b", "-I", BRIDGE, "-c", "2", "-w", "3", ip], timeout=8)
+        replies = {address.casefold() for address in re.findall(
+            rf"(?im)\breply from {re.escape(ip)}\s+\[([0-9a-f:]{{17}})\]", arp.stdout)}
+        if replies:
+            break
     return arp.returncode == 0 and replies == {mac}, f"{ip} : MAC attendue {mac}, réponses {', '.join(sorted(replies)) or 'aucune'}."
 
 
@@ -175,9 +182,15 @@ def ensure_dns(runner):
     return added.returncode == 0, f"Ajout de l’enregistrement A {IP} : code {added.returncode}."
 
 
-def dns_resolves(runner):
-    result = in_container(runner, "dig", f"@{DC02}", "+short", f"{NAME}.{DOMAIN}", "A")
-    addresses = result.stdout.split()
+def dns_resolves(runner, *, attempts=10, pause=time.sleep):
+    # E6 restarts the container just before: its network may not be up for a few seconds.
+    for attempt in range(attempts):
+        if attempt:
+            pause(2)
+        result = in_container(runner, "dig", f"@{DC02}", "+short", f"{NAME}.{DOMAIN}", "A", check=False)
+        addresses = result.stdout.split()
+        if addresses == [IP]:
+            break
     return addresses == [IP], f"{NAME}.{DOMAIN} : {', '.join(addresses) or 'aucune réponse'}."
 
 
@@ -297,7 +310,8 @@ def same_dacl(source, target):
         # Reordering allow-only ACEs leaves the effective permissions unchanged.
         if all(ace.startswith("A;") for ace in aces):
             aces.sort()
-        return set(re.findall(r"P|AI|AR", flags)), aces
+        # Only P (protected) changes access. AI/AR are auto-inheritance markers that Samba does not keep.
+        return "P" in re.findall(r"P|AI|AR", flags), aces
 
     return normalized(source) == normalized(target)
 
@@ -404,6 +418,9 @@ def migrate_shares(runner, stage, source, dacl_by_share, sids, domain_sid):
     in_container(runner, "smbcontrol", "smbd", "reload-config")
 
     for name, acl in dacl_by_share.items():
+        # smbcacls refuses to propagate from a root that still inherits ("Inheritance enabled at \"):
+        # first install the protected DACL on the root, then propagate it to existing children.
+        smbcacls(runner, IP, name, domain_sid, f"--set={acl}", "--set-security-info=4")
         smbcacls(runner, IP, name, domain_sid, f"--set={acl}", "--set-security-info=4", "--propagate-inheritance")
         live_acl = read_dacl(runner, IP, name, domain_sid)
         equal = same_dacl(acl, live_acl)
