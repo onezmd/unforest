@@ -18,11 +18,12 @@ import architecte
 from common import llm
 from construction import run_e1
 from retour_arriere import run_e2
+from migration import run_e3
 from runner import Runner
 
 PLAN_OUT = HERE.parent / "architecte" / "out"
 OUT = HERE / "out"
-RUNBOOKS = {"E1": run_e1, "E2": run_e2}
+RUNBOOKS = {"E1": run_e1, "E2": run_e2, "E3": run_e3}
 
 
 def now():
