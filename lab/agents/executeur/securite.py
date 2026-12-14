@@ -5,8 +5,11 @@ import json
 from pathlib import Path
 import re
 import shlex
+import socket
+import struct
 import sys
 import tempfile
+import uuid
 from xml.etree import ElementTree
 
 from politiques import INVENTORY, sh
@@ -359,21 +362,43 @@ def configure_dc02(runner, out):
                       "Paramètres modifiés : " + ", ".join(changes) if changes else "Aucun paramètre à modifier.")
 
 
-def check_smb_signing(runner, *, kerberos=False):
+SMB2_SIGNING_REQUIRED = 0x02
+
+
+def smb2_security_mode(ip, *, port=445, timeout=5):
+    """Send a bare SMB2 NEGOTIATE and return the server's SecurityMode field."""
+    dialects = (0x0202, 0x0210, 0x0300, 0x0302)  # no 3.1.1: it needs negotiate contexts
+    header = b"\xfeSMB" + struct.pack("<HHIHHIIQIIQ16s", 64, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, b"\0" * 16)
+    body = (struct.pack("<HHHHI16sQ", 36, len(dialects), 1, 0, 0, uuid.uuid4().bytes, 0)
+            + struct.pack(f"<{len(dialects)}H", *dialects))
+    packet = header + body
+    data = b""
+    with socket.create_connection((ip, port), timeout) as connection:
+        connection.sendall(struct.pack(">I", len(packet)) + packet)
+        while len(data) < 4 + 64 + 4:
+            chunk = connection.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+    if len(data) < 4 + 64 + 4 or data[4:8] != b"\xfeSMB":
+        raise ValueError(f"{ip} : réponse SMB2 NEGOTIATE illisible.")
+    return struct.unpack_from("<H", data, 4 + 64 + 2)[0]
+
+
+def check_smb_signing(runner, *, kerberos=False, probe=smb2_security_mode):
+    # smbclient cannot prove the requirement: over SMB2/3 "client signing = disabled" is not honoured and the
+    # client signs anyway (seen in the lab). Read the server's own NEGOTIATE answer instead.
     server, user, mode = ("dc02.pme.lan", "administrator@PME.LAN", "required") if kerberos else (DC02, ADMIN, "off")
-    results = {}
-    for signing in ("required", "disabled"):
-        results[signing] = sh(runner, f"smbclient //{server}/netlogon -U '{user}' --use-kerberos={mode} "
-                              f"-m SMB3 --option='client signing={signing}' -t 8 -c ls",
-                              secret=True, timeout=20)
-    signed, unsigned = results["required"], results["disabled"]
-    # A connection or option error does not demonstrate a signing rejection.
-    refusal = re.search(r"\b(?:server requires (?:SMB )?signing|signing is (?:required|mandatory))\b"
-                        r"|\bNT_STATUS_(?:ACCESS_DENIED|INVALID_NETWORK_RESPONSE|NOT_SUPPORTED)\b",
-                        unsigned.stdout + "\n" + unsigned.stderr, re.IGNORECASE)
-    return signed.returncode == 0 and unsigned.returncode != 0 and bool(refusal), (
-        f"Signature requise : code {signed.returncode} | signature désactivée : code {unsigned.returncode}"
-        f" | refus attendu : {'oui' if refusal else 'non'}.")
+    signed = sh(runner, f"smbclient //{server}/netlogon -U '{user}' --use-kerberos={mode} "
+                        f"-m SMB3 --option='client signing=required' -t 8 -c ls", secret=True, timeout=20)
+    try:
+        security = probe(DC02)
+    except (OSError, ValueError) as error:
+        return False, f"Signature requise : code {signed.returncode} | NEGOTIATE SMB2 : {error}"
+    required = bool(security & SMB2_SIGNING_REQUIRED)
+    return signed.returncode == 0 and required, (
+        f"Connexion signée : code {signed.returncode} | NEGOTIATE SMB2 SecurityMode = 0x{security:x}"
+        f" | signature exigée par le serveur : {'oui' if required else 'non'}.")
 
 
 def check_ldap_signing(runner):
@@ -407,10 +432,13 @@ GPO_SETTINGS = {
     ("security", "maxrenewage"): (EQUIVALENT, "kdc:renewal lifetime (E5)"),
     ("security", "maxclockskew"): (EQUIVALENT, "Tolérance fixe de 5 min du KDC Samba (E5)"),
 }
+PLAN_GPO_FINDINGS = 33
 REGISTRY_SETTINGS = {
     r"system\currentcontrolset\control\lsa\nolmhash": "lanman auth = no",
     r"system\currentcontrolset\services\lanmanserver\parameters\requiresecuritysignature":
         "server signing = mandatory",
+    r"system\currentcontrolset\services\lanmanserver\parameters\enablesecuritysignature":
+        "server signing = mandatory (plus strict)",
     r"system\currentcontrolset\services\netlogon\parameters\requiresignorseal": "server schannel = yes",
     r"system\currentcontrolset\services\ntds\parameters\ldapserverintegrity": "ldap server require strong auth = yes",
 }
@@ -468,9 +496,12 @@ def gpo_correspondence(runner, out):
     write_json(runner, out / "correspondance-gpo.json", rows)
     write_artifact(runner, out / "correspondance-gpo.md", runner.redact("\n".join(table) + "\n").encode())
     covered = {item["evidence"]["gpoId"] for item in findings}
-    complete = len(default_gpos) == 2 and covered == default_gpos and len(rows) == len(findings) == 33
-    return complete, (f"{len(rows)}/{len(findings)} constats rangés sur {len(covered)} GPO "
-                      "| plan : 33 constats sur 2 GPO.")
+    # The plan's "33" came from the inventory LLM summary, not from the deterministic findings
+    # (the real lab has 47): count what the inventory holds and report any difference.
+    complete = len(default_gpos) == 2 and covered == default_gpos and len(rows) == len(findings) > 0
+    note = "" if len(findings) == PLAN_GPO_FINDINGS else (
+        f" | le plan en annonçait {PLAN_GPO_FINDINGS} (compte approximatif de l’analyse d’inventaire)")
+    return complete, f"{len(rows)}/{len(findings)} constats rangés sur {len(covered)} GPO{note}."
 
 
 def password_policy(runner):
