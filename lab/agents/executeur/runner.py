@@ -41,6 +41,7 @@ class Runner:
         self.add_secret(self.user_password)
         self.checks = []
         self.artefacts = []
+        self.container_locale = None
 
     def add_secret(self, secret):
         if secret and secret not in self.secrets:
@@ -73,6 +74,12 @@ class Runner:
         env.pop("LAB_USER_PASSWORD", None)
         env.pop("PASSWD", None)
         env["LC_ALL"] = "C"
+        if self.container_locale:
+            for prefix in (["sudo", "-n", "podman", "exec"],
+                           ["sudo", "-n", "--preserve-env=PASSWD", "podman", "exec"]):
+                if cmd[:len(prefix)] == prefix:
+                    cmd = [*prefix, "-e", f"LC_ALL={self.container_locale}", *cmd[len(prefix):]]
+                    break
         if password is not None:
             self.add_secret(password)
             env_secret = True

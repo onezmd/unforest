@@ -6,3 +6,4 @@
 /agents/executeur/out/
 __pycache__/
 /vitrine/donnees.js
+agents/executeur/decisions/
