@@ -181,12 +181,13 @@ def classify_smb(result):
     return "erreur SMB, Kerberos ou réseau"
 
 
-def kinit(runner, login, cache):
+def kinit(runner, login, cache, *, password=None):
     # printf is a shell builtin. kinit reads stdin and inherits no password variable.
     command = 'printf "%s\\n" "$PASSWD" | env -u PASSWD timeout 20s kinit "$1"'
+    secret = {"password": password} if password is not None else {"env_secret": True, "user_secret": True}
     result = runner.run(["sudo", "-n", "--preserve-env=PASSWD", "podman", "exec", "-e", "PASSWD",
                          "-e", f"KRB5CCNAME={cache}", NAME, "sh", "-ec", command, "sh", f"{login}@{REALM}"],
-                        env_secret=True, user_secret=True, timeout=30)
+                        **secret, timeout=30)
     return result.returncode == 0, f"kinit : code {result.returncode}."
 
 
@@ -197,12 +198,19 @@ def kdestroy(runner, cache):
     return result.returncode == 0, f"kdestroy : code {result.returncode}."
 
 
-def smb_probe(runner, cache, share, expected):
-    result = runner.run([*PODMAN, "exec", "-e", f"KRB5CCNAME={cache}", NAME, "smbclient",
-                         "--use-kerberos=required", f"--use-krb5-ccache={cache}", f"//{SERVER}/{share}",
-                         "-t", "8", "-c", "ls"], timeout=30)
+def kerberos_smbclient(runner, cache, *args):
+    return runner.run([*PODMAN, "exec", "-e", f"KRB5CCNAME={cache}", NAME, "smbclient",
+                       "--use-kerberos=required", f"--use-krb5-ccache={cache}", "-t", "8", *args], timeout=30)
+
+
+def smb_probe(runner, cache, share, expected=None):
+    """Return the observed classification, or its match against an expected status."""
+    result = kerberos_smbclient(runner, cache, f"//{SERVER}/{share}", "-c", "ls")
     status = classify_smb(result)
-    return status == expected, f"Code {result.returncode} | {status} | attendu : {expected}."
+    detail = f"Code {result.returncode} | {status}"
+    if expected is None:
+        return status, detail
+    return status == expected, f"{detail} | attendu : {expected}."
 
 
 def check_user(runner, login, share, other):

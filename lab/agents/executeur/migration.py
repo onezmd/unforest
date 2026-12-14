@@ -32,10 +32,11 @@ DC01_DNS_ROLE_OWNER = """
 SEIZE_NAMES = {"DomainDnsZones": "domaindns", "ForestDnsZones": "forestdns"}
 
 
-def holders(runner):
+def holders(runner, *, stdout=None):
     """Map role -> holder short name (dc01/dc02) as dc02 sees it."""
-    result = samba_tool(runner, "fsmo", "show")
-    found = dict(re.findall(r"(?mi)^[ \t]*(\w+Role)\s+owner:[ \t]*CN=NTDS Settings,CN=([^,\r\n]+)", result.stdout))
+    if stdout is None:
+        stdout = samba_tool(runner, "fsmo", "show").stdout
+    found = dict(re.findall(r"(?mi)^[ \t]*(\w+Role)\s+owner:[ \t]*CN=NTDS Settings,CN=([^,\r\n]+)", stdout))
     return {role: dc.casefold() for role, dc in found.items()}
 
 

@@ -35,10 +35,18 @@ class Runner:
         self.agent = agent
         self.password = os.environ.get("LAB_ADMIN_PASSWORD")
         self.user_password = os.environ.get("LAB_USER_PASSWORD")
-        secrets = sorted({self.password, self.user_password} - {None, ""}, key=len, reverse=True)
-        self.secret_pattern = re.compile("|".join(map(re.escape, secrets))) if secrets else None
+        self.secrets = set()
+        self.secret_pattern = None
+        self.add_secret(self.password)
+        self.add_secret(self.user_password)
         self.checks = []
         self.artefacts = []
+
+    def add_secret(self, secret):
+        if secret and secret not in self.secrets:
+            self.secrets.add(secret)
+            secrets = sorted(self.secrets, key=len, reverse=True)
+            self.secret_pattern = re.compile("|".join(map(re.escape, secrets)))
 
     def redact(self, text):
         if self.secret_pattern:
@@ -59,19 +67,23 @@ class Runner:
                 sanitized = sanitized[:2000] + "\n[… sortie tronquée …]\n" + sanitized[-2000:]
             self.log(f"{label}:\n{sanitized}")
 
-    def run(self, cmd, *, env_secret=False, user_secret=False, check=False, timeout):
+    def run(self, cmd, *, env_secret=False, user_secret=False, password=None, check=False, timeout):
         env = os.environ.copy()
         env.pop("LAB_ADMIN_PASSWORD", None)
         env.pop("LAB_USER_PASSWORD", None)
         env.pop("PASSWD", None)
         env["LC_ALL"] = "C"
+        if password is not None:
+            self.add_secret(password)
+            env_secret = True
         if self.secret_pattern and any(self.secret_pattern.search(arg) for arg in cmd):
             raise ValueError("Le mot de passe doit être transmis par l’environnement.")
         label = shlex.join(cmd)
         self.log(f"$ {label}")
         try:
             if env_secret:
-                password = self.user_password if user_secret else self.password
+                if password is None:
+                    password = self.user_password if user_secret else self.password
                 if not password:
                     variable = "LAB_USER_PASSWORD" if user_secret else "LAB_ADMIN_PASSWORD"
                     raise ValueError(f"{variable} doit être défini.")

@@ -13,6 +13,7 @@ source ~/.config/n9la/labo.env
 .venv/bin/python agents/executeur/executer.py --etape E8
 .venv/bin/python agents/executeur/executer.py --etape E9
 .venv/bin/python agents/executeur/executer.py --etape E10
+.venv/bin/python agents/executeur/executer.py --etape E11
 ```
 
 - E1 reads the two domain controllers. It records the DC02 OS and Samba versions, checks the five inbound replication naming contexts in both directions, checks Samba database integrity and the domain and forest levels, lists all seven FSMO holders, and compares the DNS record sets for both zones. The report includes the observed record counts.
@@ -21,7 +22,7 @@ source ~/.config/n9la/labo.env
 - Administrative Samba authentication uses `LAB_ADMIN_PASSWORD` from the environment. E7 uses `LAB_USER_PASSWORD` for `PME\julien.morel`, and E8 uses it for the department test accounts. The executor supplies `PASSWD` through `sudo -n --preserve-env=PASSWD` and `podman exec -e PASSWD`. The Fedora sudo policy must allow preserving that variable for the authenticated commands.
 - `--rapport` uses the configured headless Claude CLI for a five-line French report. The checks determine the verdict independently. Report errors go to the step journal.
 
-The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of its artifacts. E11 through E17 are listed in `--etat` and require future runbooks.
+The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of its artifacts. E12 through E17 are listed in `--etat` and require future runbooks.
 
 E2 writes `restaurer.sh` with mode `0700` and runs `bash -n` on it. During a recovery, invoke the matching script as root. The script validates both archive digests and the snapshot description, reverts DC01, stops DC02, moves its current bind-mount data aside, extracts the exact data archive and starts DC02. It prints post-restore checks for the operator.
 
@@ -82,6 +83,38 @@ sudo -n podman exec -i poste-test xmllint --noout - < agents/executeur/out/E8/pa
 2. Verify `testparm -sv --section-name=global --parameter-name=NAME /etc/samba/smb.conf` for all five parameters. Verify `testparm -s` on a candidate file and `smbcontrol all reload-config` with DC01 still replicating.
 3. Verify that dc02's `smbclient -m SMB3 --use-kerberos=off` reads `PASSWD` and that `--option='client signing=required'` succeeds where `--option='client signing=disabled'` reports a signing rejection. With NTLM disabled, both probes use `--use-kerberos=required` and `dc02.pme.lan`.
 4. Verify that the lab host's `ldapsearch -x -H ldap://10.50.0.20 -D administrator@pme.lan -y FILE` reports LDAP result code 8 (`strongAuthRequired`).
+
+## E11 acceptance checks with DC01 online
+
+- E11 uses the four P: mappings from E8. On dc02 it creates one temporary account per service, using the lowercased share name in the login (`test-e11-compta` for the `Comptabilite` group). It adds each account to the department group and to `Tous` for `Commun`. Each run generates separate passwords in memory and passes them through `PASSWD` for account creation and `kinit`.
+- From `poste-test`, each account gets a Kerberos ticket with up to four attempts. It lists all five shares individually and must receive `NT_STATUS_ACCESS_DENIED` on each other department's share. Its `smbclient -g -L` listing must show its own share and `Commun`. E11 destroys the Kerberos cache after each account's probes.
+- E11 checks all seven FSMO roles on dc02, inbound replication, six inventory GPO GUIDs and their SYSVOL directories, a maximum clock spread under 300 seconds, and `wbinfo -t` from `fichiers`. It compares the normalized record sets on DC01 and dc02 for `pme.lan` and `_msdcs.pme.lan`. It uses dc02 to resolve every recorded owner, type and value from `poste-test`, with plan baselines of 37 and 21 records respectively.
+- E11 deletes every account it attempted to create, including after an interrupted probe, and verifies absence with `samba-tool user list` on dc02. Use `--refaire` to remove valid `test-e11-*` logins left by a previous run before creating accounts again. After any failed cleanup, inspect the journal and rerun E11 with `--refaire` once the controllers are healthy.
+
+### Access matrix for the showcase
+
+`out/E11/matrice-acces.md` is the service-by-share table. Each cell shows expected / observed access. The matching `matrice-acces.json` has `version: 1`, ordered column names in `partages` and one object per department in `services`.
+
+- `groupe` is the domain group from the P: mapping. Use it to match residents' group membership. `partage` is the department share and `compte` is the temporary login.
+- `kerberos` and `visibilite` are booleans. A `null` value indicates the check was skipped.
+- `acces` is keyed by share name. Each entry has `attendu` and `obtenu`. Access states are `réussite` and `refus NT_STATUS_ACCESS_DENIED`. An observed SMB or transport failure is `erreur SMB, Kerberos ou réseau`, and `null` indicates a skipped probe.
+- A service row passes when its two booleans are true and every observed value matches its expectation. Domain checks and cleanup are recorded in `resultat.json`. Early failures can leave the matrix empty or partially filled.
+
+### E11 checks on the lab host
+
+Run E11 with DC01 powered on and the lab environment loaded. Inspect `out/E11/resultat.json`, `journal.txt` and both matrix files. Confirm the four ticket acquisitions and destructions, the twenty access results, the four share listings and successful deletion. The following commands can also be run separately.
+
+```bash
+sudo -n podman exec dc02 samba-tool fsmo show
+sudo -n podman exec dc02 samba-tool drs showrepl
+sudo -n podman exec dc02 samba-tool gpo listall
+sudo -n podman exec poste-test dig @10.50.0.20 _ldap._tcp.pme.lan. SRV +noall +answer
+sudo -n podman exec poste-test dig @10.50.0.20 _msdcs.pme.lan. SOA +noall +answer
+sudo -n podman exec dc02 date +%s
+sudo -n podman exec poste-test date +%s
+sudo -n podman exec fichiers wbinfo -t
+sudo -n podman exec dc02 samba-tool user list | awk '/^test-e11-/'
+```
 
 ## Samba output formats used by the checks
 

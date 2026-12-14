@@ -11,7 +11,7 @@ from xml.etree import ElementTree
 
 from politiques import INVENTORY, sh
 from runner import record_artifact, write_artifact
-from samba import ADMIN, DC02, DOMAIN_DN, PODMAN, inbound_dc02, samba_tool
+from samba import ADMIN, DC02, DOMAIN_DN, PODMAN, create_user, inbound_dc02, samba_tool
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "inventaire"))
@@ -127,11 +127,7 @@ def provision_accounts(runner, approved, users, direct_admins):
         raise ValueError("LAB_USER_PASSWORD doit contenir un mot de passe sur une seule ligne.")
     for login, name in approved.items():
         if login in missing:
-            # Feed the local Samba password prompt through stdin without a TTY.
-            runner.run(["sudo", "-n", "--preserve-env=PASSWD", "podman", "exec", "-e", "PASSWD", "dc02",
-                        "sh", "-ec", 'printf "%s\\n%s\\n" "$PASSWD" "$PASSWD" | '
-                        'env -u PASSWD samba-tool user create "$1" --use-username-as-cn "--given-name=$2"',
-                        "sh", login, name], env_secret=True, user_secret=True, check=True, timeout=30)
+            create_user(runner, login, f"--given-name={name}")
             users[login] = login
         if login not in direct_admins:
             samba_tool(runner, "group", "addmembers", "Domain Admins", login)
