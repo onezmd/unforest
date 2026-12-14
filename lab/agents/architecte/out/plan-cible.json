@@ -1,0 +1,518 @@
+{
+  "_ordre": [
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E10",
+    "E6",
+    "E7",
+    "E8",
+    "E9",
+    "E11",
+    "E12",
+    "E13",
+    "E14",
+    "E15",
+    "E16",
+    "E17"
+  ],
+  "_ram_nouveaux_mb": 768,
+  "decisions_humaines": [
+    "Système d'exploitation de dc02 et rôle à garder après la migration (confirmer qu'il devient le DC principal).",
+    "Nombre de postes de travail, version de Windows et postes qui passent sous Linux (aucun poste dans l'inventaire ; postes réels hors périmètre v1).",
+    "Les partages (130 octets, 5 fichiers) sont-ils un jeu d'essai ou les vraies données sont-elles ailleurs ? Cela change le volume de copie et le temps de bascule.",
+    "Faut-il un lecteur réseau pour le partage Commun (aucune GPO de lecteur aujourd'hui) ?",
+    "Conserver le blocage des supports amovibles en Comptabilité sous Linux (W7) ?",
+    "Conserver la bannière de connexion sur les postes Linux (W6) ?",
+    "Services hors inventaire : DHCP (pour que les postes utilisent dc02 comme DNS), imprimantes, messagerie, VPN, accès à distance ?",
+    "Qui reçoit un compte administrateur nominatif et quel historique de mots de passe appliquer (aujourd'hui 0) ?",
+    "Nextcloud : nombre d'utilisateurs, accès depuis l'extérieur, stockage. Il n'est pas planifié en v1 faute de besoin exprimé ; 15 utilisateurs et 5 groupes sont déjà dans l'AD.",
+    "Redirecteurs DNS de DC01 : aucune donnée dans l'inventaire, et le laboratoire n'a pas d'accès Internet.",
+    "Le chemin des lecteurs P: dans la GPO Windows pointe vers dc01.pme.lan : à rediriger vers fichiers.pme.lan si des postes Windows subsistent après le retrait de DC01.",
+    "Durée d'observation avec DC01 éteint avant le retrait définitif (E13 à E16) et accord écrit du gérant pour E16.",
+    "Création d'un compte de test temporaire par service pour la phase de tests (suppression ensuite)."
+  ],
+  "etapes": [
+    {
+      "agent": "construction",
+      "depend_de": [],
+      "id": "E1",
+      "outils": [
+        "samba-tool drs showrepl",
+        "samba-tool dbcheck --cross-ncs",
+        "samba-tool domain level show",
+        "samba-tool dns query",
+        "samba-tool fsmo show",
+        "ldbsearch",
+        "podman exec dc02 cat /etc/os-release"
+      ],
+      "retour_arriere": "Étape en lecture seule : aucun changement à annuler.",
+      "risque": "faible",
+      "titre": "État des lieux de dc02 et contrôle de la réplication avant migration",
+      "verification": "Réplication sans erreur dans les deux sens (DC01 et dc02). dbcheck sans erreur. Les 37 enregistrements de pme.lan et les 21 de _msdcs.pme.lan sont identiques sur les deux DC. Niveaux fonctionnels 2012 R2 confirmés. L'OS de dc02 est relevé pour répondre à la question du client.",
+      "work_items": [
+        "W1"
+      ]
+    },
+    {
+      "agent": "retour-arriere",
+      "depend_de": [
+        "E1"
+      ],
+      "id": "E2",
+      "outils": [
+        "virsh snapshot-create-as DC01 avant-fsmo",
+        "samba-tool domain backup online",
+        "podman volume export",
+        "nft list ruleset > fichier"
+      ],
+      "retour_arriere": "Suppression de l'instantané et des archives si l'étape est abandonnée : aucun effet sur le domaine.",
+      "risque": "faible",
+      "titre": "Instantanés et sauvegardes avant le transfert FSMO",
+      "verification": "virsh snapshot-list DC01 affiche avant-fsmo. L'archive de sauvegarde de dc02 existe, son sha256 est consigné et tar -tf la lit. Le script de retour arrière est écrit et daté.",
+      "work_items": [
+        "W1"
+      ]
+    },
+    {
+      "agent": "migrateur",
+      "depend_de": [
+        "E2"
+      ],
+      "id": "E3",
+      "outils": [
+        "samba-tool fsmo transfer --role=all -H ldap://10.50.0.20 -U Administrator",
+        "samba-tool fsmo show",
+        "samba-tool drs showrepl"
+      ],
+      "retour_arriere": "Rendre les rôles à DC01 avec samba-tool fsmo transfer en sens inverse ou, si cela échoue, restaurer l'instantané avant-fsmo de DC01 et l'archive de dc02 (script de E2).",
+      "risque": "eleve",
+      "titre": "Transfert des 5 rôles FSMO de DC01 vers dc02",
+      "verification": "samba-tool fsmo show affiche dc02 pour les 5 rôles. Les rôles sont identiques côté DC01 (lecture LDAP). La réplication reste sans erreur. Une ouverture de session et un kinit réussissent sur dc02.",
+      "work_items": [
+        "W1"
+      ]
+    },
+    {
+      "agent": "migrateur",
+      "depend_de": [
+        "E3"
+      ],
+      "id": "E4",
+      "outils": [
+        "smbclient //10.50.0.10/SYSVOL -k -c 'recurse ON; prompt OFF; mget *'",
+        "rsync -a",
+        "sha256sum",
+        "samba-tool ntacl sysvolreset",
+        "samba-tool ntacl sysvolcheck",
+        "samba-tool gpo listall"
+      ],
+      "retour_arriere": "Supprimer le contenu copié dans /var/lib/samba/sysvol de dc02 et restaurer la copie sauvegardée en E2 ; DC01 reste source intacte (lecture seule).",
+      "risque": "moyen",
+      "titre": "Copie des fichiers SYSVOL des 6 GPO vers dc02 et contrôle",
+      "verification": "Les 6 GPO ont leurs fichiers sur dc02 (GPT.INI, Registry.pol, GptTmpl.inf, Drives.xml) avec des sha256 identiques à ceux de DC01. La liste complète est refaite à la main à cause de l'analyse partielle (point de reprise). sysvolcheck est OK et samba-tool gpo listall affiche les 6 GPO.",
+      "work_items": [
+        "W5"
+      ]
+    },
+    {
+      "agent": "migrateur",
+      "depend_de": [
+        "E3"
+      ],
+      "id": "E5",
+      "outils": [
+        "samba-tool domain passwordsettings set --min-pwd-length=12 --complexity=on --max-pwd-age=42 --min-pwd-age=0 --account-lockout-threshold=5 --account-lockout-duration=15 --reset-account-lockout-after=15",
+        "samba-tool domain passwordsettings show",
+        "testparm -sv",
+        "ldbsearch"
+      ],
+      "retour_arriere": "Remettre les valeurs d'origine avec samba-tool domain passwordsettings set (valeurs relevées dans l'inventaire) et restaurer smb.conf depuis la sauvegarde de E2.",
+      "risque": "faible",
+      "titre": "Politique de mots de passe, de verrouillage et Kerberos dans Samba",
+      "verification": "passwordsettings show reproduit les valeurs de l'inventaire : longueur 12, complexité, 42 j, verrouillage 5 essais / 15 min / fenêtre 15 min. Ticket utilisateur 10 h, renouvellement 7 j et décalage d'horloge 5 min sont contrôlés dans smb.conf (kdc:user ticket lifetime, kdc:renewal lifetime). L'historique reste à 0 comme aujourd'hui, ou prend la valeur choisie par le client. Le réglage Blocked de PME - Password and lockout est vérifié à false dans E4. Les doublons entre les deux GPO sont fixés une seule fois.",
+      "work_items": [
+        "W2"
+      ]
+    },
+    {
+      "agent": "construction",
+      "depend_de": [
+        "E3"
+      ],
+      "id": "E6",
+      "outils": [
+        "podman network",
+        "podman run --memory 512m --ip 10.50.0.30",
+        "net ads join -U Administrator",
+        "wbinfo -u -g",
+        "samba-tool dns add 10.50.0.20 pme.lan fichiers A 10.50.0.30",
+        "nft -f"
+      ],
+      "retour_arriere": "podman rm -f fichiers, net ads leave, suppression de l'enregistrement DNS (samba-tool dns delete) et du compte machine (samba-tool computer delete).",
+      "risque": "moyen",
+      "titre": "Créer le conteneur fichiers et le joindre au domaine",
+      "verification": "fichiers.pme.lan se résout vers 10.50.0.30 et le compte machine existe dans l'AD. wbinfo -t donne succeeded, wbinfo -g liste Direction, Comptabilite, Commercial, Technique et Tous, et getent group Direction renvoie les membres. L'IP 10.50.0.30 est unique et la RAM du conteneur est plafonnée à 512 Mo.",
+      "work_items": [
+        "W3"
+      ]
+    },
+    {
+      "agent": "migrateur",
+      "depend_de": [
+        "E6"
+      ],
+      "id": "E7",
+      "outils": [
+        "smb.conf (vfs objects = acl_xattr, access based share enum = yes, hide unreadable = yes)",
+        "smbclient //10.50.0.10/Direction -k -c 'recurse ON; prompt OFF; mget *'",
+        "rsync -a",
+        "setfacl",
+        "smbcacls",
+        "testparm",
+        "sha256sum"
+      ],
+      "retour_arriere": "Supprimer les partages du smb.conf de fichiers et vider /srv/partages ; les données d'origine restent intactes sur DC01. Restaurer le smb.conf sauvegardé.",
+      "risque": "moyen",
+      "titre": "Recréer les 5 partages avec ACL par groupe et masquage des dossiers, et copier les données",
+      "verification": "Les partages Commercial, Commun, Compta, Direction et Technique sont visibles et les 5 fichiers (130 octets) ont les mêmes sha256 que sur DC01. Les ACL sont : Administrateurs et SYSTEM en contrôle total, un groupe en Modifier (Commun : groupe Tous), héritage désactivé, partage en Change. smbclient en tant que membre d'un service n'affiche pas les autres partages (masquage), et un accès à un partage non autorisé renvoie NT_STATUS_ACCESS_DENIED.",
+      "work_items": [
+        "W3"
+      ]
+    },
+    {
+      "agent": "migrateur",
+      "depend_de": [
+        "E7"
+      ],
+      "id": "E8",
+      "outils": [
+        "pam_mount.conf.xml (4 volumes ciblés par groupe vers //fichiers.pme.lan/...)",
+        "autofs en variante",
+        "xmllint --noout",
+        "smbclient -k",
+        "podman exec poste-test"
+      ],
+      "retour_arriere": "Supprimer les fichiers de configuration cliente générés ; aucun poste n'est modifié dans cette version.",
+      "risque": "faible",
+      "titre": "Modèles de montage automatique Linux pour les lecteurs P:",
+      "verification": "Le fichier pam_mount est valide (xmllint). Depuis poste-test, chaque utilisateur d'un service atteint son partage via fichiers.pme.lan avec un ticket Kerberos et n'atteint pas celui d'un autre service. Le montage réel (cifs) n'est pas testé en conteneur et reste à valider sur un poste réel, hors périmètre v1.",
+      "work_items": [
+        "W4"
+      ]
+    },
+    {
+      "agent": "securite",
+      "depend_de": [
+        "E3"
+      ],
+      "id": "E9",
+      "outils": [
+        "samba-tool user list",
+        "samba-tool user show Administrator",
+        "samba-tool group listmembers 'Domain Admins'",
+        "samba-tool user create",
+        "samba-tool group addmembers",
+        "samba-tool user disable"
+      ],
+      "retour_arriere": "samba-tool user delete pour chaque compte nominatif créé, et retrait des groupes avec samba-tool group removemembers.",
+      "risque": "faible",
+      "titre": "Revue des comptes à privilèges et des comptes spéciaux",
+      "verification": "Administrator est le seul membre des groupes d'administration, Guest et krbtgt restent désactivés sur dc02, et le mot de passe de Guest est sans effet. Les comptes d'administration nominatifs ne sont créés qu'après la réponse du client ; chaque compte créé apparaît dans samba-tool group listmembers 'Domain Admins' avec le mot de passe respectant la politique.",
+      "work_items": [
+        "W8"
+      ]
+    },
+    {
+      "agent": "securite",
+      "depend_de": [
+        "E5"
+      ],
+      "id": "E10",
+      "outils": [
+        "testparm -sv",
+        "smbclient -m SMB3 --option 'client signing=off'",
+        "ldapsearch -x (liaison simple sans TLS)",
+        "samba-tool domain passwordsettings show",
+        "nmap/ss -tlnp"
+      ],
+      "retour_arriere": "Restaurer smb.conf de dc02 depuis la sauvegarde de E2 puis recharger smbd/samba.",
+      "risque": "moyen",
+      "titre": "Comparer les protections Windows par défaut avec la configuration Samba",
+      "verification": "Correspondance établie pour NoLMHash (lanman auth = no), signature SMB obligatoire (server signing = mandatory), Netlogon signé ou chiffré (server schannel = yes) et intégrité LDAP (ldap server require strong auth = yes). Une connexion sans signature est refusée. Les 33 constats de GPO par défaut sont rangés dans « équivalent Samba », « sans objet » ou « écart à traiter » dans un tableau.",
+      "work_items": [
+        "W9"
+      ]
+    },
+    {
+      "agent": "testeur",
+      "depend_de": [
+        "E4",
+        "E5",
+        "E7",
+        "E8",
+        "E9",
+        "E10"
+      ],
+      "id": "E11",
+      "outils": [
+        "kinit",
+        "smbclient -k",
+        "samba-tool drs showrepl",
+        "samba-tool fsmo show",
+        "samba-tool dns query",
+        "dig @10.50.0.20",
+        "samba-tool gpo listall",
+        "wbinfo -t"
+      ],
+      "retour_arriere": "Supprimer les comptes de test (samba-tool user delete) ; en cas d'échec, appliquer le retour arrière de l'étape en cause avant de poursuivre.",
+      "risque": "faible",
+      "titre": "Tests complets avec DC01 encore allumé",
+      "verification": "Avec un compte de test temporaire par service : kinit et accès à son partage réussis, accès aux autres refusés, masquage actif, accès Commun pour tous. Les 5 rôles FSMO sont sur dc02, la réplication est sans erreur et les 58 enregistrements DNS se résolvent via dc02. Les GPO sont lisibles et les écarts de temps sont inférieurs à 5 min. Les comptes de test sont supprimés ensuite.",
+      "work_items": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5",
+        "W9"
+      ]
+    },
+    {
+      "agent": "retour-arriere",
+      "depend_de": [
+        "E11"
+      ],
+      "id": "E12",
+      "outils": [
+        "virsh snapshot-create-as DC01 avant-arret",
+        "virsh dumpxml DC01 > fichier",
+        "samba-tool domain backup online",
+        "podman volume export",
+        "podman commit fichiers",
+        "nft list ruleset"
+      ],
+      "retour_arriere": "Les archives servent elles-mêmes de retour arrière ; rien n'est modifié sur le domaine.",
+      "risque": "faible",
+      "titre": "Instantané final avant l'arrêt puis le retrait de DC01",
+      "verification": "Instantané avant-arret présent dans virsh snapshot-list, sauvegarde en ligne de dc02 lisible, image fichiers consignée et script de restauration complet testé à sec (lecture de chaque archive). Le go/no-go est signé par un humain.",
+      "work_items": [
+        "W1"
+      ]
+    },
+    {
+      "agent": "migrateur",
+      "depend_de": [
+        "E12"
+      ],
+      "id": "E13",
+      "outils": [
+        "virsh shutdown DC01",
+        "samba-tool drs showrepl",
+        "dig @10.50.0.20",
+        "kinit",
+        "smbclient -k"
+      ],
+      "retour_arriere": "virsh start DC01 puis vérification de la réplication ; en cas de dégât, virsh snapshot-revert DC01 avant-arret.",
+      "risque": "moyen",
+      "titre": "Arrêt d'essai de DC01",
+      "verification": "DC01 est arrêté (virsh domstate = shut off) et dc02 assure seul DNS, Kerberos, LDAP et fichiers. Ouverture de session, DNS et accès aux partages restent fonctionnels pendant une période d'observation fixée par le gérant.",
+      "work_items": [
+        "W1"
+      ]
+    },
+    {
+      "agent": "testeur",
+      "depend_de": [
+        "E13"
+      ],
+      "id": "E14",
+      "outils": [
+        "kinit",
+        "smbclient -k",
+        "samba-tool fsmo show",
+        "samba-tool dns query",
+        "wbinfo -t",
+        "testparm -sv",
+        "nft list ruleset"
+      ],
+      "retour_arriere": "Si un test échoue : virsh start DC01 puis retour à E13, sans retirer DC01.",
+      "risque": "faible",
+      "titre": "Tests avec DC01 éteint et revue sécurité finale",
+      "verification": "Toutes les vérifications de E11 sont refaites sans DC01. Aucune dépendance restante à dc01.pme.lan n'apparaît dans les enregistrements DNS ou la configuration de fichiers, sauf le chemin historique de Drives.xml (voir décisions). Les règles nft correspondent au plan.",
+      "work_items": [
+        "W1",
+        "W2",
+        "W3",
+        "W9"
+      ]
+    },
+    {
+      "agent": "retour-arriere",
+      "depend_de": [
+        "E14"
+      ],
+      "id": "E15",
+      "outils": [
+        "samba-tool domain backup online",
+        "podman volume export",
+        "virsh snapshot-create-as DC01 avant-retrait",
+        "cp image disque DC01 vers stockage de conservation"
+      ],
+      "retour_arriere": "Aucun changement du domaine : les archives restent disponibles.",
+      "risque": "faible",
+      "titre": "Instantané avant le retrait définitif de DC01",
+      "verification": "Nouvelle sauvegarde de dc02 lisible et image disque de DC01 conservée (sha256 consigné). Le client a donné son accord écrit pour le retrait.",
+      "work_items": [
+        "W1"
+      ]
+    },
+    {
+      "agent": "migrateur",
+      "depend_de": [
+        "E15"
+      ],
+      "id": "E16",
+      "outils": [
+        "samba-tool domain demote --remove-other-dead-server=DC01",
+        "samba-tool dns delete",
+        "samba-tool drs showrepl",
+        "samba-tool fsmo show",
+        "ldbsearch"
+      ],
+      "retour_arriere": "Restaurer l'archive de dc02 prise en E15 (domain backup) et redémarrer DC01 depuis l'instantané avant-retrait pour retrouver l'ancien état.",
+      "risque": "eleve",
+      "titre": "Retrait de DC01 : nettoyage des métadonnées AD et du DNS",
+      "verification": "DC01 a disparu de la liste des contrôleurs (ldbsearch sur OU=Domain Controllers) et des enregistrements DNS. dc02 reste seul DC avec les 5 rôles FSMO et la réplication ne signale plus de partenaire en erreur. Les tests de E14 sont repassés avec succès.",
+      "work_items": [
+        "W1"
+      ]
+    },
+    {
+      "agent": "redacteur",
+      "depend_de": [
+        "E16"
+      ],
+      "id": "E17",
+      "outils": [
+        "pandoc",
+        "git (journal des modifications)",
+        "diff des smb.conf"
+      ],
+      "retour_arriere": "Document seul : retour à la version précédente par l'historique.",
+      "risque": "faible",
+      "titre": "Documentation de la cible et du plan de reprise",
+      "verification": "Un document pour le gérant est produit : état final, services et IP, règles nft, écarts de sécurité retenus, décisions prises, procédure de restauration et lien vers les sauvegardes. Chaque décision humaine reçue y est datée.",
+      "work_items": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5",
+        "W8",
+        "W9"
+      ]
+    }
+  ],
+  "modele": "sonnet",
+  "reportes": [
+    {
+      "raison": "La traduction de la bannière dépend de la réponse du client, et aucun poste Linux n'apparaît dans l'inventaire (postes réels hors périmètre v1). Le texte « PME Dupont - Acces reserve » est conservé pour une mise en œuvre ultérieure (dconf ou issue.net).",
+      "work_item": "W6"
+    },
+    {
+      "raison": "Le blocage des supports amovibles en Comptabilité dépend de la réponse du client et il n'y a pas de poste Linux pour tester udev ou USBGuard (postes réels hors périmètre v1).",
+      "work_item": "W7"
+    }
+  ],
+  "reseau": {
+    "regles_parefeu": [
+      {
+        "de": "clients (poste-test, futurs postes)",
+        "ports": "53 tcp/udp, 88 tcp/udp, 464 tcp/udp, 389 tcp/udp, 636 tcp, 3268-3269 tcp, 135 tcp, 445 tcp, 49152-65535 tcp, 123 udp",
+        "pourquoi": "DNS, Kerberos, LDAP, catalogue global, RPC et SMB pour la connexion au domaine",
+        "vers": "dc02 (10.50.0.20)"
+      },
+      {
+        "de": "clients",
+        "ports": "445 tcp",
+        "pourquoi": "Accès aux partages en SMB, sans NetBIOS",
+        "vers": "fichiers (10.50.0.30)"
+      },
+      {
+        "de": "fichiers",
+        "ports": "53, 88, 389, 445, 135, 49152-65535, 464 (tcp/udp selon le service)",
+        "pourquoi": "Jonction au domaine, winbind, résolution des groupes",
+        "vers": "dc02"
+      },
+      {
+        "de": "DC01 (10.50.0.10)",
+        "ports": "135, 389, 445, 3268, 88, 53, 49152-65535 (tcp/udp)",
+        "pourquoi": "Réplication AD et transfert FSMO tant que DC01 existe",
+        "vers": "dc02"
+      },
+      {
+        "de": "dc02",
+        "ports": "135, 389, 445, 3268, 88, 53, 49152-65535 (tcp/udp)",
+        "pourquoi": "Réplication AD et lecture de SYSVOL à copier",
+        "vers": "DC01"
+      },
+      {
+        "de": "10.50.0.1 (hôte Fedora)",
+        "ports": "tcp/udp tous, uniquement en administration locale",
+        "pourquoi": "Pilotage par podman et virsh ; tout le reste est refusé par défaut (nft)",
+        "vers": "dc02, fichiers, poste-test"
+      }
+    ],
+    "segments": [
+      {
+        "cidr": "10.50.0.0/24",
+        "nom": "lab-pme",
+        "usage": "Segment unique, isolé, sans Internet. Passerelle et hôte Fedora : .1 ; DC01 : .10 (temporaire) ; dc02 : .20 ; fichiers : .30 ; poste-test : .31"
+      }
+    ]
+  },
+  "resume": "Dc02 (Samba AD 4.22, 10.50.0.20, déjà répliqué) devient le DC principal : les 5 rôles FSMO lui sont transférés après un instantané, puis SYSVOL, les politiques de mots de passe et de Kerberos sont reportés. Un petit conteneur serveur de fichiers Samba (10.50.0.30, 512 Mo) reprend les 5 partages avec leurs ACL et le masquage des dossiers, et reçoit les modèles de montage Linux pour les lecteurs P:. Après tests, un instantané final et un arrêt d'essai, DC01 est retiré en dernier ; la bannière (W6) et le blocage USB (W7) sont reportés faute de poste Linux et de réponse du client.",
+  "services": [
+    {
+      "hote": "dc02",
+      "id": "dc02",
+      "ip": "10.50.0.20",
+      "logiciel": "Samba AD DC 4.22 (conteneur podman existant)",
+      "nouveau": false,
+      "ram_mb": 0,
+      "remplace": "DC01 (AD DS, DNS Windows)",
+      "role": "Contrôleur de domaine principal (AD, DNS, Kerberos, SYSVOL), futur porteur des 5 rôles FSMO"
+    },
+    {
+      "hote": "hote-fedora (podman)",
+      "id": "fichiers",
+      "ip": "10.50.0.30",
+      "logiciel": "Samba (smbd + winbindd) en conteneur podman, membre du domaine pme.lan",
+      "nouveau": true,
+      "ram_mb": 512,
+      "remplace": "Rôle serveur de fichiers de DC01 (partages Windows Commercial, Commun, Compta, Direction, Technique)",
+      "role": "Serveur de fichiers membre du domaine : 5 partages avec ACL, masquage des dossiers non autorisés (access based share enumeration)"
+    },
+    {
+      "hote": "hote-fedora (podman)",
+      "id": "poste-test",
+      "ip": "10.50.0.31",
+      "logiciel": "Conteneur podman léger avec smbclient, kerberos et winbind/sssd",
+      "nouveau": true,
+      "ram_mb": 256,
+      "remplace": "Aucun (outil de test, supprimé en fin de migration)",
+      "role": "Poste Linux d'essai jetable : tests de connexion, de montage et de configuration cliente"
+    }
+  ],
+  "source": "architecte",
+  "statut": "a_valider",
+  "tentatives": [
+    {
+      "erreurs": [],
+      "tentative": 1
+    }
+  ]
+}

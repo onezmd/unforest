@@ -3,4 +3,5 @@
 .media.*/
 .venv/
 /agents/inventaire/out/
+/agents/executeur/out/
 __pycache__/

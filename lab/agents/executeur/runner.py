@@ -1,0 +1,81 @@
+"""Log command results and report deterministic checks."""
+
+import os
+import shlex
+import subprocess
+
+from common import llm
+
+
+class Runner:
+    def __init__(self, journal, out, agent):
+        self.journal = journal
+        self.out = out
+        self.agent = agent
+        self.password = os.environ.get("LAB_ADMIN_PASSWORD")
+        self.checks = []
+        self.artefacts = []
+
+    def redact(self, text):
+        if self.password:
+            return text.replace(self.password, "[MASQUÉ]")
+        return text
+
+    def log(self, text):
+        self.journal.write(self.redact(text) + "\n")
+        self.journal.flush()
+
+    def output(self, status, stdout, stderr):
+        self.log(f"Exit: {status}")
+        for label, value in (("stdout", stdout), ("stderr", stderr)):
+            if isinstance(value, bytes):
+                value = value.decode("utf-8-sig", errors="replace")
+            sanitized = self.redact((value or "")).strip()
+            if len(sanitized) > 4000:
+                sanitized = sanitized[:2000] + "\n[… sortie tronquée …]\n" + sanitized[-2000:]
+            self.log(f"{label}:\n{sanitized}")
+
+    def run(self, cmd, *, env_secret=False, check=False, timeout):
+        env = os.environ.copy()
+        env.pop("LAB_ADMIN_PASSWORD", None)
+        env.pop("PASSWD", None)
+        env["LC_ALL"] = "C"
+        if self.password and any(self.password in arg for arg in cmd):
+            raise ValueError("Le mot de passe doit être transmis par l’environnement.")
+        label = shlex.join(cmd)
+        self.log(f"$ {label}")
+        try:
+            if env_secret:
+                if not self.password:
+                    raise ValueError("LAB_ADMIN_PASSWORD doit être défini.")
+                env["PASSWD"] = self.password
+            result = subprocess.run(
+                cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                encoding="utf-8", errors="replace", check=False, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as error:
+            self.output("délai dépassé", error.stdout, error.stderr)
+            raise RuntimeError(f"Délai dépassé ({timeout:g} s) pour {label}.") from None
+        except (OSError, ValueError, KeyboardInterrupt) as error:
+            self.output("indisponible", "", str(error))
+            raise
+        self.output(result.returncode, result.stdout, result.stderr)
+        if check and result.returncode:
+            raise RuntimeError(f"Code {result.returncode} pour {label}. Voir journal.txt.")
+        return result
+
+    def event(self, state, message):
+        llm.event(self.out, self.agent, state, self.redact(message))
+
+    def record(self, name, ok, detail):
+        name, detail = self.redact(name), self.redact(detail)
+        self.checks.append({"nom": name, "ok": bool(ok), "detail": detail})
+        self.event("check", f"{'OK' if ok else 'ÉCHEC'} {name} — {detail}")
+
+    def inspect(self, name, probe):
+        try:
+            ok, detail = probe()
+        except (OSError, RuntimeError, ValueError) as error:
+            ok, detail = False, str(error)
+        self.record(name, ok, detail)
+        return ok

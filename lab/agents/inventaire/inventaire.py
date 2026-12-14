@@ -2,13 +2,11 @@
 """Collect and analyse a schema-1 snapshot of the PME Dupont source lab."""
 
 import argparse
-import base64
 from collections import Counter
 from contextlib import suppress
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -16,6 +14,9 @@ import tempfile
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from common.dc01 import run_ps_in_memory
+
 BEGIN = "N9LA-INVENTORY-BEGIN"
 END = "N9LA-INVENTORY-END"
 SECTIONS = {
@@ -35,36 +36,8 @@ ACCOUNT_POLICY_NAMES = {
 
 
 def collect_remote():
-    password = os.environ.get("LAB_ADMIN_PASSWORD")
-    if not password:
-        raise ValueError("Set LAB_ADMIN_PASSWORD before collecting from DC01.")
-
-    # Keep --from-file usable without pywinrm or a network connection.
-    sys.path.insert(0, str(HERE.parents[1] / "source"))
-    try:
-        import winrm_run
-    except ImportError as error:
-        raise RuntimeError("Run online collection with the lab virtual environment (pywinrm).") from error
-
     script = (HERE / "collect.ps1").read_text(encoding="utf-8-sig")
-    stdin = base64.b64encode(script.encode("utf-8")) + b"\r\n"
-    try:
-        protocol, shell = winrm_run.open_when_ready(
-            r"PME\administrator", password, winrm_run.wait_seconds(), check_dns=False,
-        )
-        try:
-            # Execute in memory. The provisioning runner's upload path creates a guest file.
-            return winrm_run.capture_powershell(protocol, shell, """
-Set-StrictMode -Version Latest
-$ErrorActionPreference = 'Stop'
-$bytes = [Convert]::FromBase64String([Console]::ReadLine())
-& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($bytes)))
-""", stdin)
-        finally:
-            with suppress(*winrm_run.WINRM_ERRORS):
-                protocol.close_shell(shell)
-    except winrm_run.WINRM_ERRORS as error:
-        raise RuntimeError(f"WinRM collection failed ({type(error).__name__}).") from None
+    return run_ps_in_memory(script)
 
 
 def extract_inventory(raw):
