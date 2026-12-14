@@ -10,6 +10,7 @@ import tempfile
 from xml.etree import ElementTree
 
 from politiques import INVENTORY, sh
+from runner import record_artifact, write_artifact
 from samba import ADMIN, DC02, DOMAIN_DN, PODMAN, inbound_dc02, samba_tool
 
 HERE = Path(__file__).resolve().parent
@@ -34,23 +35,6 @@ PARAMETERS = {
     "server schannel": ("yes", {"yes"}),
     "ldap server require strong auth": ("yes", {"yes"}),
 }
-
-
-def record_artifact(runner, path, data):
-    runner.artefacts.append({"chemin": str(path), "sha256": sha256(data).hexdigest(), "octets": len(data)})
-
-
-def write_artifact(runner, path, data, *, mode=0o600):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
-        temporary = Path(handle.name)
-        try:
-            handle.write(data)
-            handle.close()
-            temporary.chmod(mode)
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
-    record_artifact(runner, path, data)
 
 
 def write_json(runner, path, value):

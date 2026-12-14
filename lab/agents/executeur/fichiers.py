@@ -44,24 +44,27 @@ def in_container(runner, *args, authenticated=False, user=False, check=True, tim
     return runner.run([*prefix, NAME, *args], env_secret=authenticated, check=check, timeout=timeout, **options)
 
 
-def container_info(runner):
-    exists = runner.run([*PODMAN, "container", "exists", NAME], timeout=15)
+def container_info(runner, *, name=NAME):
+    exists = runner.run([*PODMAN, "container", "exists", name], timeout=15)
     if exists.returncode == 1:
         return None
     if exists.returncode:
-        raise RuntimeError(f"podman container exists {NAME} : code {exists.returncode}.")
-    result = runner.run([*PODMAN, "container", "inspect", NAME], check=True, timeout=15)
+        raise RuntimeError(f"podman container exists {name} : code {exists.returncode}.")
+    result = runner.run([*PODMAN, "container", "inspect", name], check=True, timeout=15)
     info = json.loads(result.stdout)
     if not isinstance(info, list) or len(info) != 1 or not isinstance(info[0], dict):
-        raise ValueError(f"Inspection Podman illisible pour {NAME}.")
+        raise ValueError(f"Inspection Podman illisible pour {name}.")
     return info[0]
 
 
-def owned_container(info):
-    image = (info.get("ImageName") or "").removeprefix("localhost/").removesuffix(":latest")
+def owned_container(info, *, name=NAME, image=IMAGE, expected_mounts=None):
+    actual_image = (info.get("ImageName") or "").removeprefix("localhost/").removesuffix(":latest")
     mounts = {(mount.get("Source"), mount.get("Destination")) for mount in info.get("Mounts") or []}
-    return (image == IMAGE and info.get("Config", {}).get("Hostname") == NAME
-            and all((f"{DATA}/{directory}", target) in mounts for directory, target in MOUNTS.items()))
+    if expected_mounts is None:
+        mounts_ok = all((f"{DATA}/{directory}", target) in mounts for directory, target in MOUNTS.items())
+    else:
+        mounts_ok = mounts == expected_mounts
+    return actual_image == image and info.get("Config", {}).get("Hostname") == name and mounts_ok
 
 
 def memory_limit(stdout):
@@ -72,22 +75,37 @@ def memory_limit(stdout):
     return int(value)
 
 
-def unique_ip(runner, info):
+def container_memory(runner, *, name=NAME):
+    result = runner.run([*PODMAN, "container", "inspect", "--format", "{{.HostConfig.Memory}}", name],
+                        check=True, timeout=15)
+    return memory_limit(result.stdout)
+
+
+def unique_ip(runner, info, *, name=NAME, ip=IP):
     if not info or not info.get("State", {}).get("Running"):
-        ping = runner.run(["ping", "-c1", "-W1", IP], timeout=5)
+        ping = runner.run(["ping", "-c1", "-W1", ip], timeout=5)
         if ping.returncode != 1:
-            return False, f"{IP} : ping code {ping.returncode}, attendu 1."
-        dad = runner.run(["sudo", "-n", "arping", "-D", "-q", "-I", BRIDGE, "-c", "2", "-w", "3", IP], timeout=8)
-        return dad.returncode == 0, f"{IP} : détection de doublon ARP, code {dad.returncode}."
+            return False, f"{ip} : ping code {ping.returncode}, attendu 1."
+        dad = runner.run(["sudo", "-n", "arping", "-D", "-q", "-I", BRIDGE, "-c", "2", "-w", "3", ip], timeout=8)
+        return dad.returncode == 0, f"{ip} : détection de doublon ARP, code {dad.returncode}."
 
     network = (info.get("NetworkSettings", {}).get("Networks") or {}).get(NETWORK, {})
     mac = (network.get("MacAddress") or "").casefold()
-    if network.get("IPAddress") != IP or not mac:
-        return False, f"IP ou MAC de {NAME} absente ou incorrecte sur {NETWORK}."
-    arp = runner.run(["sudo", "-n", "arping", "-b", "-I", BRIDGE, "-c", "2", "-w", "3", IP], timeout=8)
+    if network.get("IPAddress") != ip or not mac:
+        return False, f"IP ou MAC de {name} absente ou incorrecte sur {NETWORK}."
+    arp = runner.run(["sudo", "-n", "arping", "-b", "-I", BRIDGE, "-c", "2", "-w", "3", ip], timeout=8)
     replies = {address.casefold() for address in re.findall(
-        rf"(?im)\breply from {re.escape(IP)}\s+\[([0-9a-f:]{{17}})\]", arp.stdout)}
-    return arp.returncode == 0 and replies == {mac}, f"{IP} : MAC attendue {mac}, réponses {', '.join(sorted(replies)) or 'aucune'}."
+        rf"(?im)\breply from {re.escape(ip)}\s+\[([0-9a-f:]{{17}})\]", arp.stdout)}
+    return arp.returncode == 0 and replies == {mac}, f"{ip} : MAC attendue {mac}, réponses {', '.join(sorted(replies)) or 'aucune'}."
+
+
+def ensure_image(runner, image, directory):
+    exists = runner.run([*PODMAN, "image", "exists", image], timeout=15)
+    if exists.returncode == 1:
+        runner.run([*PODMAN, "build", "-t", image, "-f", str(directory / "Containerfile"), str(directory)],
+                   check=True, timeout=900)
+    elif exists.returncode:
+        raise RuntimeError(f"podman image exists {image} : code {exists.returncode}.")
 
 
 def setup_e6(runner, info, *, refaire):
@@ -108,12 +126,7 @@ def setup_e6(runner, info, *, refaire):
             printf 'updated\n'
         fi
     """, "sh", conf, source], check=True, timeout=15)
-    image = runner.run([*PODMAN, "image", "exists", IMAGE], timeout=15)
-    if image.returncode == 1:
-        runner.run([*PODMAN, "build", "-t", IMAGE, "-f", str(IMAGE_DIR / "Containerfile"), str(IMAGE_DIR)],
-                   check=True, timeout=900)
-    elif image.returncode:
-        raise RuntimeError(f"podman image exists {IMAGE} : code {image.returncode}.")
+    ensure_image(runner, IMAGE, IMAGE_DIR)
 
     if info and refaire:
         if not info.get("State", {}).get("Running"):
@@ -218,9 +231,7 @@ def run_e6(runner, *, refaire):
         runner.inspect("IP unique de fichiers", lambda: unique_ip(runner, running))
     else:
         runner.record("IP unique de fichiers", False, "Le conteneur fichiers est arrêté ou absent.")
-    mem = runner.run([*PODMAN, "container", "inspect", "--format", "{{.HostConfig.Memory}}", NAME],
-                     check=True, timeout=15)
-    size = memory_limit(mem.stdout)
+    size = container_memory(runner)
     runner.record("Plafond mémoire de fichiers", size == MEMORY, f"{size} octets (attendu : {MEMORY}).")
 
 
