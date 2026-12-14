@@ -14,6 +14,7 @@ source ~/.config/n9la/labo.env
 .venv/bin/python agents/executeur/executer.py --etape E9
 .venv/bin/python agents/executeur/executer.py --etape E10
 .venv/bin/python agents/executeur/executer.py --etape E11
+.venv/bin/python agents/executeur/executer.py --etape E12
 ```
 
 - E1 reads the two domain controllers. It records the DC02 OS and Samba versions, checks the five inbound replication naming contexts in both directions, checks Samba database integrity and the domain and forest levels, lists all seven FSMO holders, and compares the DNS record sets for both zones. The report includes the observed record counts.
@@ -22,7 +23,7 @@ source ~/.config/n9la/labo.env
 - Administrative Samba authentication uses `LAB_ADMIN_PASSWORD` from the environment. E7 uses `LAB_USER_PASSWORD` for `PME\julien.morel`, and E8 uses it for the department test accounts. The executor supplies `PASSWD` through `sudo -n --preserve-env=PASSWD` and `podman exec -e PASSWD`. The Fedora sudo policy must allow preserving that variable for the authenticated commands.
 - `--rapport` uses the configured headless Claude CLI for a five-line French report. The checks determine the verdict independently. Report errors go to the step journal.
 
-The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of its artifacts. E12 through E17 are listed in `--etat` and require future runbooks.
+The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of its artifacts. E13 through E17 are listed in `--etat` and require future runbooks.
 
 E2 writes `restaurer.sh` with mode `0700` and runs `bash -n` on it. During a recovery, invoke the matching script as root. The script validates both archive digests and the snapshot description, reverts DC01, stops DC02, moves its current bind-mount data aside, extracts the exact data archive and starts DC02. It prints post-restore checks for the operator.
 
@@ -114,6 +115,17 @@ sudo -n podman exec dc02 date +%s
 sudo -n podman exec poste-test date +%s
 sudo -n podman exec fichiers wbinfo -t
 sudo -n podman exec dc02 samba-tool user list | awk '/^test-e11-/'
+```
+
+## E12 final snapshot
+
+- E12 checks free space, the running state of DC01, dc02 and `fichiers`, and `LAB_ADMIN_PASSWORD`. It takes the live `avant-arret` snapshot while DC01 is online. `--refaire` replaces that snapshot, and older restoration scripts reject the new snapshot description.
+- The root-owned `0700` directory `/srv/labo/sauvegardes/E12-<stamp>` contains the dc02 online backup, exact data archives for dc02 and `fichiers`, the DC01 XML and the nftables ruleset. E12 restarts each container after its data archive, checks replication and file server trust, and records the local `fichiers` image tag and ID. The file server archive includes the bind mounts and Samba's `security.NTACL` attributes. `go-nogo.md` is also available in `out/E12/`.
+- On the lab host, run `sudo -n bash /srv/labo/sauvegardes/E12-<stamp>/restaurer.sh --verifier` to check the archive hashes, the tar listings and the matching snapshot. E12 runs this check after `bash -n`. For rollback, run the same script without `--verifier`. It reverts and starts DC01, moves both current data directories aside and restores the exact archives before starting their containers. Keep the saved DC01 XML and firewall ruleset as references.
+- After reviewing E12, the operator can approve E13 by creating `lab/agents/executeur/decisions/go-E13.json` in the repository. E13 will require this file. E12 can run before approval. Fill in the name, date and agreed observation time in minutes. This example uses 30 minutes.
+
+```json
+{"decision": "go", "approuve_par": "Operator name", "date": "YYYY-MM-DD", "periode_observation_minutes": 30}
 ```
 
 ## Samba output formats used by the checks
