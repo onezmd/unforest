@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>n9la — l’équipe d’agents</title>
+  <meta name="claude:search" content="Open space en pixel art des huit agents de n9la, qui migrent une PME de Microsoft vers l'open source : état réel de chaque étape du plan validé et derniers événements.">
+  <meta name="theme-color" content="#201a17">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&amp;family=Silkscreen&amp;display=swap">
+  <style>
+    * { box-sizing: border-box; min-width: 0; }
+
+    :root, :root[data-theme], body[data-theme] {
+      color-scheme: dark;
+      --background: #201a17;
+      --surface: #2b231e;
+      --border: #514035;
+      --text: #f0dfc7;
+      --subtle: #c3ad97;
+      --accent: #e9b875;
+      background: var(--background);
+      color: var(--text);
+    }
+
+    body {
+      margin: 0;
+      background: var(--background);
+      font: 400 1rem/1.45 "Pixelify Sans", ui-monospace, monospace;
+    }
+
+    main { max-width: 1256px; margin: 0 auto; padding: 38px 16px 28px; }
+    header { margin: 0 0 24px; }
+    h1 { margin: 0; font-size: clamp(2rem, 4vw, 2.5rem); font-weight: 600; line-height: 1.05; }
+    header p { margin: 7px 0 0; color: var(--subtle); }
+    .layout { display: grid; gap: 20px; align-items: start; }
+
+    .frame {
+      display: grid;
+      justify-items: center;
+      overflow: hidden;
+      background: #312722;
+      box-shadow: 0 0 0 1px #685145, 0 3px 0 1px #120f0d;
+    }
+
+    canvas {
+      display: block;
+      width: 384px;
+      height: 184px;
+      image-rendering: pixelated;
+      touch-action: manipulation;
+    }
+
+    .agents {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 4px;
+      margin: 12px 0 0;
+    }
+
+    button {
+      font: inherit;
+      font-size: clamp(.75rem, 3.5vw, 1rem);
+      color: var(--subtle);
+      min-height: 44px;
+      border: 1px solid var(--border);
+      border-radius: 0;
+      background: var(--surface);
+      padding: 3px 1px;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+      box-shadow: inset 0 -2px #1a1512;
+    }
+
+    button:hover { color: var(--text); border-color: #9a7b61; }
+    button[aria-pressed="true"] { background: #412f22; color: #ffe0aa; border-color: var(--accent); }
+    button:focus-visible { outline: 2px solid #fff0cf; outline-offset: 2px; position: relative; z-index: 1; }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 2px solid var(--accent);
+      padding: 16px 17px 17px;
+      box-shadow: 0 3px #15110e;
+    }
+
+    .panel h2 { font-size: 1.85rem; line-height: 1; margin: 0 0 9px; font-weight: 600; }
+    .state { display: flex; align-items: center; gap: 8px; margin: 0; color: #ead2ae; }
+    .dot { width: 7px; height: 7px; flex: 0 0 7px; background: #a4b899; }
+    .dot[data-state="en pause"] { background: #d3a163; }
+    .dot[data-state="hors ligne"] { background: #ad8881; }
+    .dot[data-state="prévu"] { background: var(--accent); }
+    .dot[data-state="en attente"] { background: #8e8378; }
+    .dot[data-state="échec"] { background: #d9644f; }
+    .dot[data-state="fini"] { background: #7fb3a3; }
+    .role { margin: 16px 0; }
+    dl { display: grid; gap: 8px; margin: 0; padding: 13px 0; border-block: 1px solid var(--border); }
+    dl div { display: grid; grid-template-columns: 67px 1fr; gap: 10px; }
+    dt { color: var(--subtle); }
+    dd { margin: 0; }
+    .note { margin: 13px 0 0; color: var(--subtle); }
+    .disclaimer { margin: 11px 1px 0; font-size: .875rem; color: var(--subtle); }
+
+    .steps, .feed { margin-top: 30px; }
+    .steps h2, .feed h2 { font-size: 1.15rem; margin: 0 0 12px; font-weight: 600; }
+    #steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+    #steps li { display: grid; grid-template-columns: 2.6em 1fr; gap: 2px 8px; align-items: baseline; background: var(--surface); border: 1px solid var(--border); border-left: 3px solid #8e8378; padding: 7px 10px; font-size: .9rem; }
+    #steps li[data-state="fait"] { border-left-color: #7fb3a3; }
+    #steps li[data-state="echec"] { border-left-color: #d9644f; }
+    #steps li[data-state="en cours"] { border-left-color: var(--accent); }
+    #steps b { font-weight: 600; }
+    #steps small { grid-column: 2; color: var(--subtle); font-size: .8rem; }
+    #feed { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+    #feed li { display: grid; grid-template-columns: 9.5em 7.5em 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: .9rem; }
+    #feed time, #feed .who { color: var(--subtle); }
+    #feed .msg { overflow-wrap: anywhere; }
+    @media (max-width: 600px) { .agents { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 600px) { #feed li { grid-template-columns: 1fr; gap: 2px; } }
+
+    @media (min-width: 900px) {
+      main { padding: 48px 20px 32px; }
+      .layout { grid-template-columns: minmax(0, 1fr) clamp(238px, 22vw, 270px); }
+      .agents { gap: 8px; }
+    }
+
+    @media (max-width: 359px) {
+      main { padding-top: 24px; }
+      .agents { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      button { font-size: 1rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>n9la : l’équipe qui fait quitter Microsoft à une PME</h1>
+      <p id="subtitle">8 agents, un plan validé, un labo qui tourne pour de vrai.</p>
+    </header>
+    <div class="layout">
+      <div>
+        <div class="frame" id="frame">
+          <canvas id="office" width="384" height="184" role="img"
+            aria-label="Bureau en pixel art avec les huit agents de n9la à leur poste. Les boutons ci-dessous donnent accès à leurs fiches."></canvas>
+        </div>
+        <nav class="agents" id="agents" aria-label="Choisir un agent"></nav>
+      </div>
+      <aside aria-labelledby="name">
+        <section class="panel" id="panel" aria-live="polite" aria-atomic="true">
+          <h2 id="name"></h2>
+          <p class="state"><span class="dot" id="dot" aria-hidden="true"></span><span id="status"></span></p>
+          <p class="role" id="role"></p>
+          <dl>
+            <div><dt>Étapes</dt><dd id="schedule"></dd></div>
+            <div><dt>Dernier</dt><dd id="host"></dd></div>
+          </dl>
+          <p class="note" id="note"></p>
+        </section>
+        <p class="disclaimer" id="releve"></p>
+      </aside>
+    </div>
+    <section class="steps" aria-labelledby="steps-title">
+      <h2 id="steps-title">Le plan validé, étape par étape</h2>
+      <ol id="steps"></ol>
+    </section>
+    <section class="feed" aria-labelledby="feed-title">
+      <h2 id="feed-title">Ce que les agents viennent de faire</h2>
+      <ul id="feed"></ul>
+    </section>
+  </main>
+
+  <script src="donnees.js"></script>
+  <script>
+  {
+    const DATA = window.N9LA || { etapes: [], etat: {}, evenements: [], genere_le: null, source: "aucune donnée" };
+    const AGENTS = [
+      { id: "inventaire", name: "inventaire", prop: "khada3", x: 48, y: 80,
+        role: "Lit tout le Windows de la PME sans rien toucher : comptes, groupes, règles, partages, droits. Claude en tire un rapport.",
+        look: { coat: "#788b7d", shade: "#4b6158", hair: "#393c34", skin: "#bf8e6e", glasses: true },
+        lines: ["Je relis l’annuaire.", "18 comptes, 6 règles.", "Rapport écrit pour l’architecte."] },
+      { id: "architecte", name: "architecte", prop: "fantome", x: 144, y: 80,
+        role: "Dessine la cible et l’ordre des étapes. Des garde-fous vérifient le plan ; un humain le valide.",
+        look: { coat: "#c6c8c0", shade: "#8d9b99", hair: "#dae0d4", skin: "#e8d9c3", hood: true },
+        lines: ["Le plan tient en 17 étapes.", "Garde-fous : tout est couvert.", "J’attends la validation."] },
+      { id: "construction", name: "construction", prop: "sa7bi", x: 240, y: 80,
+        role: "Monte et contrôle les machines de la cible : Samba, serveur de fichiers, réseau.",
+        look: { coat: "#648c9b", shade: "#3d5d72", hair: "#533a2e", skin: "#d7a47e", phone: true },
+        lines: ["Je contrôle la réplication.", "DNS identique des deux côtés.", "Le conteneur démarre."] },
+      { id: "migrateur", name: "migrateur", prop: "flouss", x: 336, y: 80,
+        role: "Déplace ce qui compte : rôles du domaine, fichiers des règles, partages et leurs droits.",
+        look: { coat: "#c29a62", shade: "#866641", hair: "#694837", skin: "#a87154", glasses: true },
+        lines: ["Samba devient le chef.", "Empreintes identiques.", "Je copie sans rien casser."] },
+      { id: "testeur", name: "testeur", prop: "douar", x: 48, y: 135,
+        role: "Rejoue les gestes des employés avant et après la migration, et compare.",
+        look: { coat: "#7d6f9b", shade: "#544a72", hair: "#2f2a33", skin: "#d6a88a" },
+        lines: ["Julien ouvre-t-il Commercial ?", "Avant, après : je compare.", "Personne n’a perdu ses droits."] },
+      { id: "securite", name: "sécurité", prop: "siege", x: 144, y: 135,
+        role: "Attaque la cible sans rien casser et l’audite avec le guide d’hygiène de l’ANSSI.",
+        look: { coat: "#984c46", shade: "#623c3b", hair: "#503130", skin: "#c79c84", hood: true },
+        lines: ["Historique des mots de passe à 0 ?", "Je teste les comptes à privilèges.", "Je relis le guide ANSSI."] },
+      { id: "retour-arriere", name: "secours", prop: "khada3", x: 240, y: 135,
+        role: "Prend une photo de tout avant chaque étape risquée, et sait revenir en arrière.",
+        look: { coat: "#5f7a6a", shade: "#3f5247", hair: "#6b4a3a", skin: "#e0b796", cap: "#3f5247" },
+        lines: ["Instantané avant-fsmo pris.", "Le script de retour est prêt.", "Je garde la sortie de secours."] },
+      { id: "redacteur", name: "rédacteur", prop: "fantome", x: 336, y: 135,
+        role: "Écrit le dossier technique et le guide des utilisateurs à la fin.",
+        look: { coat: "#a7896b", shade: "#6f5a45", hair: "#3b2b25", skin: "#c99a7c" },
+        lines: ["Je prépare le dossier.", "Un schéma vaut mieux.", "Le guide sera simple."] }
+    ];
+    const NAMES = Object.fromEntries(AGENTS.map(agent => [agent.id, agent.name]));
+    const LABEL = { fait: "fait", echec: "échec", "en cours": "en cours", "à faire": "à faire" };
+    for (const agent of AGENTS) {
+      const steps = DATA.etapes.filter(step => step.agent === agent.id);
+      const states = steps.map(step => DATA.etat[step.id] || "à faire");
+      const events = DATA.evenements.filter(event => event.agent === agent.id);
+      const last = events[events.length - 1];
+      if (agent.id === "inventaire") agent.status = DATA.inventaire_fait ? "fini" : "en attente";
+      else if (agent.id === "architecte") agent.status = DATA.plan_approuve ? "fini" : "au travail";
+      else if (states.includes("en cours")) agent.status = "au travail";
+      else if (states.length && states[states.length - 1] === "echec" || states.includes("echec")) agent.status = "échec";
+      else if (states.length && states.every(state => state === "fait")) agent.status = "fini";
+      else agent.status = "en attente";
+      agent.schedule = steps.length ? steps.map(step => step.id + " " + (LABEL[DATA.etat[step.id]] || "à faire")).join(" · ") : "avant le plan";
+      agent.host = last ? new Date(last.ts).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "—";
+      agent.note = last ? last.message : "Pas encore d’événement relevé.";
+      const recent = events.slice(-3).map(event => event.message.split("\n")[0]).filter(text => text.length <= 42);
+      if (recent.length) agent.lines = recent;
+    }
+
+    const byId = id => document.getElementById(id);
+    const canvas = byId("office");
+    const ctx = canvas.getContext("2d");
+    const frame = byId("frame");
+    const navigation = byId("agents");
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const W = canvas.width;
+    const H = canvas.height;
+    const ink = "#332624";
+    const cream = "#f4dfb6";
+    const accent = "#ebbd79";
+    let selected = 0;
+    let ready = false;
+    let minute = -1;
+    let elapsed = 0;
+    let lastFrame = 0;
+    let lastDraw = 0;
+    let animationId = 0;
+    let clockId = 0;
+    let nextBubble = 2200;
+    let bubble = null;
+    let nextCoffee = 16000;
+    let walker = null;
+    let labelFont = '8px "Silkscreen", monospace';
+    let bubbleFont = '12px "Pixelify Sans", monospace';
+    const textCache = new Map();
+
+    function rect(x, y, w, h, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w, h);
+    }
+
+    function px(x, y, color) { rect(x, y, 1, 1, color); }
+
+    function sprite(x, y, rows, colors) {
+      rows.forEach((row, dy) => {
+        for (let dx = 0; dx < row.length; dx += 1) {
+          const color = colors[row[dx]];
+          if (color) px(x + dx, y + dy, color);
+        }
+      });
+    }
+
+    function line(x, y, endX, endY, color) {
+      const dx = Math.abs(endX - x);
+      const dy = -Math.abs(endY - y);
+      const sx = x < endX ? 1 : -1;
+      const sy = y < endY ? 1 : -1;
+      let error = dx + dy;
+      while (true) {
+        px(x, y, color);
+        if (x === endX && y === endY) break;
+        const twice = 2 * error;
+        if (twice >= dy) { error += dy; x += sx; }
+        if (twice <= dx) { error += dx; y += sy; }
+      }
+    }
+
+    function pixelText(value, font, color, baseline) {
+      const key = font + color + value;
+      if (textCache.has(key)) return textCache.get(key);
+      const bitmap = document.createElement("canvas");
+      const pen = bitmap.getContext("2d", { willReadFrequently: true });
+      pen.font = font;
+      bitmap.width = Math.ceil(pen.measureText(value).width) + 2;
+      bitmap.height = 15;
+      pen.font = font;
+      pen.fillStyle = color;
+      pen.fillText(value, 1, baseline + 3);
+      const pixels = pen.getImageData(0, 0, bitmap.width, bitmap.height);
+      for (let i = 3; i < pixels.data.length; i += 4) {
+        pixels.data[i] = pixels.data[i] >= 100 ? 255 : 0;
+      }
+      pen.putImageData(pixels, 0, 0);
+      textCache.set(key, bitmap);
+      return bitmap;
+    }
+
+    function skyStyle(hour) {
+      if (hour < 6 || hour >= 21) return ["#202d45", "#293954", "#384763", "#40475a", "#292f42", "#dfcda9"];
+      if (hour < 9) return ["#748398", "#ad9599", "#d9a598", "#e7b78e", "#6e6470", "#f6d5aa"];
+      if (hour < 17) return ["#829ca7", "#97b0b3", "#adc1be", "#c5cbc0", "#6e777b", "#f1dfb8"];
+      return ["#646d84", "#917b86", "#bb8b83", "#d49a7b", "#594f60", "#f1bd86"];
+    }
+
+    function windows(hour) {
+      const [top, high, low, horizon, roof, sun] = skyStyle(hour);
+      rect(10, 7, 176, 38, "#3d302a");
+      rect(12, 9, 172, 33, top);
+      rect(12, 17, 172, 9, high);
+      rect(12, 26, 172, 9, low);
+      rect(12, 35, 172, 7, horizon);
+      const night = hour < 6 || hour >= 21;
+      if (night) {
+        for (const [x, y] of [[21, 14], [41, 22], [75, 12], [95, 17], [126, 14], [171, 24]]) px(x, y, "#c0ad9a");
+        sprite(149, 12, [".mmm.", "mmm..", "mm...", "mm...", "mmm..", ".mmmm"], { m: sun });
+      } else {
+        const x = hour < 9 ? 31 : hour < 17 ? 95 : 153;
+        const y = hour < 9 || hour >= 17 ? 22 : 13;
+        rect(x + 2, y, 5, 9, sun);
+        rect(x, y + 2, 9, 5, sun);
+        rect(22, 18, 19, 1, high);
+        rect(121, 21, 20, 2, low);
+        rect(126, 19, 8, 2, low);
+      }
+      for (const [x, width, height, pitch] of [
+        [12, 18, 9, 3], [30, 14, 14, 4], [44, 21, 10, 4], [65, 17, 7, 2],
+        [82, 16, 11, 3], [98, 21, 7, 2], [119, 17, 12, 4], [136, 13, 9, 2],
+        [149, 20, 14, 4], [169, 15, 8, 3]
+      ]) {
+        const y = 42 - height;
+        rect(x, y + pitch, width, height - pitch, roof);
+        for (let step = 0; step < pitch; step += 1) rect(x + step + 1, y + pitch - step - 1, width - 2 * (step + 1), 1, roof);
+        rect(x + width - 5, y - 2, 2, 4, roof);
+        rect(x + 4, y + 2, 2, 3, high);
+        rect(x + 5, y + pitch + 3, 2, 2, night ? "#ad8a66" : low);
+        rect(x + 11, y + pitch + 3, 2, 2, night ? "#776459" : high);
+      }
+      for (const x of [68, 126]) {
+        rect(x, 8, 4, 36, "#49382e");
+        rect(x, 9, 1, 33, "#a17c60");
+      }
+      rect(10, 8, 176, 1, "#a17c60");
+      rect(8, 43, 180, 2, "#c19a72");
+      rect(8, 45, 180, 2, "#5b4034");
+    }
+
+    function plant(x, y) {
+      rect(x - 6, y + 6, 14, 2, "#513c34");
+      sprite(x - 6, y - 11, [
+        "........g....", "...l...gg....", "..lll..g.gg..", "...ll.lggg...",
+        ".g..l.llg...g", ".gg..lll..ggg", "..g..lg..gg..", "...gg.g.gg...",
+        "....ggggg....", ".....ggg.....", "..ttttttttt..", "..aaaaaaaaa..",
+        "...aabbbbb...", "...aabbbbb...", "...aabbbbb...", "....bbbbb...."
+      ], { g: "#536653", l: "#829173", t: "#d09b76", a: "#ab7558", b: "#885745" });
+    }
+
+    function backWall(date) {
+      rect(0, 0, W, 56, "#897364");
+      rect(0, 0, W, 3, "#6a5449");
+      rect(0, 3, W, 1, "#b49378");
+      rect(0, 48, W, 5, "#756052");
+      rect(0, 53, W, 2, "#b18b6e");
+      rect(0, 55, W, 2, "#523d33");
+      windows(date.getHours());
+      rect(197, 12, 58, 31, "#685145");
+      rect(198, 10, 56, 31, "#594438");
+      rect(200, 12, 52, 26, "#d7cdb6");
+      rect(200, 37, 52, 2, "#b0a387");
+      for (const [x, y, color] of [[205, 16, "#bd8d69"], [205, 22, "#96967b"], [205, 28, "#bd8d69"]]) {
+        rect(x, y, 4, 4, color);
+        rect(x + 7, y + 1, 12, 1, "#807463");
+      }
+      rect(230, 29, 16, 1, "#8c806f");
+      rect(230, 17, 1, 12, "#8c806f");
+      line(232, 26, 237, 22, "#9d7663");
+      line(237, 22, 240, 24, "#9d7663");
+      line(240, 24, 245, 19, "#9d7663");
+      px(245, 19, "#6a574a");
+      rect(231, 39, 5, 1, "#56585b");
+      rect(238, 39, 4, 1, "#a45d4e");
+
+      sprite(264, 9, [
+        "...oooo...", ".ooffffoo.", ".offffffo.", "offffffffo", "offffffffo",
+        "offffffffo", "offffffffo", ".offffffo.", ".ooffffoo.", "...oooo..."
+      ], { o: "#534037", f: "#d5bc95" });
+      for (const [value, divisions, length] of [[date.getHours() + date.getMinutes() / 60, 12, 2], [date.getMinutes(), 60, 3]]) {
+        const angle = value * 2 * Math.PI / divisions;
+        line(269, 14, 269 + Math.round(Math.sin(angle) * length), 14 - Math.round(Math.cos(angle) * length), ink);
+      }
+      sprite(277, 23, ["..oo..", ".oooo.", ".yyyy.", "oyyyyo", "oooooo", "..bb.."],
+        { o: "#634935", y: "#e8b975", b: "#ab896c" });
+    }
+
+    function floor() {
+      rect(0, 56, W, H - 56, "#987254");
+      const boards = ["#9f7859", "#a58060", "#957052", "#a17a5a", "#916c51"];
+      for (let row = 0; row < 17; row += 1) {
+        const y = 57 + row * 8;
+        rect(0, y, W, 1, "#785844");
+        for (let column = 0; column < 14; column += 1) {
+          const x = (column - 1) * 36 + (row * 13) % 36;
+          rect(x + 1, y + 1, 35, 7, boards[(row * 7 + column * 3) % boards.length]);
+          rect(x + 3, y + 1, 20 + (row + column) % 11, 1, "#ad8665");
+          if ((row + column) % 3 === 0) rect(x + 10, y + 4, 7, 1, "#88674e");
+        }
+      }
+      rect(0, 57, W, 2, "#624a3d");
+      rect(0, 59, W, 2, "#85634d");
+      rect(0, 181, W, 3, "#49352c");
+      rect(0, 181, W, 1, "#ba906b");
+    }
+
+    function coffee() {
+      rect(260, 54, 25, 16, "#72523e");
+      rect(259, 52, 23, 8, "#b88a65");
+      rect(259, 59, 23, 2, "#4e3930");
+      rect(260, 61, 21, 7, "#89634b");
+      rect(262, 62, 17, 4, "#a37453");
+      rect(269, 63, 4, 1, "#c9a67c");
+      rect(261, 38, 17, 18, ink);
+      rect(263, 39, 15, 5, "#9d9080");
+      rect(265, 40, 11, 1, "#c9bda4");
+      rect(263, 45, 13, 8, "#544941");
+      rect(267, 45, 4, 2, "#a8886e");
+      px(275, 46, "#d5a261");
+      rect(267, 49, 5, 4, "#dfc9ad");
+      rect(272, 50, 2, 2, "#ac9379");
+      rect(263, 54, 14, 1, "#aaa08d");
+    }
+
+    function rug({ x, y }, active) {
+      rect(x - 34, y + 1, 68, 35, "#654b42");
+      rect(x - 33, y + 2, 66, 32, "#80675a");
+      rect(x - 31, y + 3, 62, 29, "#8d7566");
+      for (let dx = -28; dx < 29; dx += 4) {
+        rect(x + dx, y + 32, 2, 1, "#b0937e");
+        rect(x + dx, y + 4, 2, 1, "#b0937e");
+      }
+      if (active) {
+        rect(x - 35, y, 70, 1, accent);
+        rect(x - 35, y + 36, 70, 1, accent);
+        rect(x - 36, y + 1, 1, 35, accent);
+        rect(x + 35, y + 1, 1, 35, accent);
+      }
+    }
+
+    function chair(x, y, color) {
+      rect(x - 9, y + 26, 19, 5, "#624b42");
+      rect(x - 7, y + 28, 14, 3, "#413330");
+      rect(x - 10, y + 17, 20, 11, ink);
+      rect(x - 8, y + 16, 16, 13, color);
+      rect(x - 8, y + 27, 16, 2, "#564845");
+      rect(x - 11, y + 20, 3, 4, "#a08b77");
+      rect(x + 8, y + 20, 3, 4, "#a08b77");
+      px(x - 6, y + 31, "#362c2b");
+      px(x + 6, y + 31, "#362c2b");
+    }
+
+    function screen(x, y, w, theme, t) {
+      const h = 12;
+      const panels = {
+        fantome: "#33434c", khada3: "#293d3b", siege: "#3d3537",
+        sa7bi: "#354650", flouss: "#343840", douar: "#394640"
+      };
+      rect(x + 2, y + 1, w, h + 1, "#5c4a41");
+      rect(x, y, w, h, ink);
+      rect(x + 1, y + 1, w - 2, 1, "#9b8b7b");
+      rect(x + 2, y + 2, w - 4, 8, panels[theme]);
+      rect(x + Math.floor(w / 2) - 1, y + h, 3, 2, ink);
+      rect(x + Math.floor(w / 2) - 4, y + h + 2, 9, 1, "#554740");
+      px(x + w - 2, y + h - 2, "#bba073");
+
+      if (theme === "khada3") {
+        const cx = x + 10;
+        const cy = y + 6;
+        rect(cx - 6, cy - 3, 13, 1, "#496555");
+        rect(cx - 6, cy + 3, 13, 1, "#496555");
+        rect(cx - 6, cy - 2, 1, 5, "#496555");
+        rect(cx + 6, cy - 2, 1, 5, "#496555");
+        const angle = t / 375;
+        line(cx, cy, cx + Math.round(Math.cos(angle) * 6), cy + Math.round(Math.sin(angle) * 3), "#93b68a");
+        px(cx - 3, cy + 1, "#b0b994");
+        px(cx + 4, cy - 2, "#869d75");
+      } else if (theme === "flouss") {
+        rect(x + 3, y + 8, w - 6, 1, "#56545b");
+        for (let i = 0; i < 5; i += 1) {
+          const bar = 3 + (i * 3 + Math.floor(t / 1300) + x) % 4;
+          const color = i % 3 === 1 ? "#c68476" : "#91aaa0";
+          rect(x + 3 + i * 2, y + bar, 1, 3, color);
+          px(x + 4 + i * 2, y + bar + 1, color);
+        }
+      } else if (theme === "sa7bi") {
+        rect(x + 3, y + 3, 9, 2, "#a9b5b3");
+        px(x + 4, y + 5, "#a9b5b3");
+        rect(x + 9, y + 6, 10, 2, "#8baab6");
+        px(x + 17, y + 8, "#8baab6");
+        if (Math.floor(t / 630) % 2 === 0) px(x + 5, y + 8, "#d8d1b4");
+      } else if (theme === "douar") {
+        rect(x + 2, y + 7, w - 4, 3, "#879374");
+        for (const [dx, dy] of [[4, 4], [10, 5], [16, 4]]) {
+          rect(x + dx, y + dy, 4, 1, "#ca8b6b");
+          rect(x + dx + 1, y + dy + 1, 2, 3, "#d2c3a0");
+        }
+        px(x + 5 + Math.floor(t / 600) % 13, y + 9, cream);
+      } else {
+        const text = theme === "siege" ? "#bf9384" : "#a8bab9";
+        for (let i = 0; i < 3; i += 1) {
+          px(x + 3, y + 3 + i * 2, text);
+          rect(x + 5, y + 3 + i * 2, 6 + (i * 3) % 7, 1, text);
+        }
+        if (Math.floor(t / 500) % 2 === 0) rect(x + 15, y + 7, 2, 1, cream);
+      }
+    }
+
+    function house(x, y, roof, wall) {
+      rect(x + 1, y + 3, 7, 5, wall);
+      rect(x, y + 3, 9, 1, roof);
+      rect(x + 1, y + 2, 7, 1, roof);
+      rect(x + 2, y + 1, 5, 1, roof);
+      rect(x + 3, y, 3, 1, roof);
+      rect(x + 5, y + 5, 2, 3, "#725245");
+      px(x + 2, y + 5, "#f1ce98");
+    }
+
+    function personalObject(id, x, y) {
+      if (id === "fantome") {
+        rect(x - 1, y + 8, 15, 2, "#896247");
+        rect(x, y + 3, 12, 5, "#d6c6a9");
+        rect(x + 2, y + 1, 11, 5, "#f2dfbe");
+        rect(x + 4, y + 2, 7, 1, "#ac9076");
+        rect(x + 4, y + 4, 5, 1, "#ac9076");
+        sprite(x + 12, y + 2, [".oo..", "oggo.", "oggo.", ".oo..", "...oo", "....o"], { o: "#463b37", g: "#b4c3b9" });
+      } else if (id === "khada3") {
+        sprite(x + 3, y - 3, [
+          ".ooooooo.", "occccccco", "occhhccco", "ochhhhcco", "occhhccco",
+          "occccccso", ".occcsso.", "..ocsoo..", "...oo...."
+        ], { o: "#453b39", c: "#859b94", h: "#e4c49b", s: "#647773" });
+        rect(x + 3, y + 7, 9, 2, "#735244");
+      } else if (id === "siege") {
+        rect(x + 1, y + 8, 15, 2, "#745247");
+        sprite(x + 2, y - 2, [
+          "t.t.....t.t", "ttt.....ttt", "ttt.ttt.ttt", "ttttttttttt", "tsttttttstt",
+          "tttttsttttt", "ttttststttt", "tttstttsttt", "tttstttsttt", "tttstttsttt"
+        ], { t: "#ad9d8b", s: "#655452" });
+      } else if (id === "sa7bi") {
+        rect(x + 3, y + 1, 8, 7, "#e1c19d");
+        rect(x + 11, y + 2, 3, 4, "#7f5a48");
+        rect(x + 4, y + 1, 6, 2, "#775448");
+        rect(x + 2, y + 8, 11, 1, "#805b47");
+      } else if (id === "flouss") {
+        for (const [dx, height] of [[3, 5], [9, 8], [14, 3]]) {
+          rect(x + dx, y + 9 - height, 5, height, "#9a693d");
+          rect(x + dx, y + 9 - height, 5, 2, "#e6b56c");
+          rect(x + dx, y + 11 - height, 5, 1, "#bc8b4e");
+        }
+      } else {
+        rect(x, y + 4, 22, 6, "#786b4f");
+        rect(x + 1, y + 4, 20, 4, "#929173");
+        house(x + 1, y - 1, "#a4634e", "#d9ba8d");
+        house(x + 11, y, "#805a54", "#c4ab85");
+        rect(x + 10, y + 6, 2, 3, "#c7a477");
+      }
+    }
+
+    function desk(agent, t, away) {
+      const { x, y, look } = agent;
+      const id = agent.prop || agent.id;
+      rect(x - 30, y + 16, 61, 7, "#6a5145");
+      rect(x - 27, y + 14, 3, 8, "#624439");
+      rect(x + 26, y + 14, 3, 8, "#624439");
+      rect(x - 30, y, 60, 13, "#b88964");
+      rect(x - 32, y + 2, 64, 10, "#bf916a");
+      rect(x - 32, y + 12, 64, 2, "#d1a37c");
+      rect(x - 32, y + 14, 64, 3, "#8c6049");
+      rect(x - 30, y + 17, 61, 1, "#614337");
+      rect(x - 27, y + 4, 18, 1, "#cc9c72");
+      rect(x + 19, y + 10, 10, 1, "#a67a58");
+      if (id === "flouss") {
+        screen(x - 29, y - 12, 17, id, t);
+        screen(x - 10, y - 10, 17, id, t + 430);
+      } else {
+        screen(x - 26, y - 11, 23, id, t);
+      }
+      rect(x - 13, y + 7, 13, 4, "#5e514a");
+      rect(x - 12, y + 7, 11, 1, "#b0a096");
+      for (let i = -11; i < 0; i += 2) px(x + i, y + 9, "#a59a89");
+      personalObject(id, x + (id === "douar" ? 6 : 9), y + 1);
+      chair(x + 4, y, look.shade);
+      if (!away) character(agent, x + 3, y + 6, t, false);
+    }
+
+    function character(agent, x, y, t, walking) {
+      const { look } = agent;
+      const phase = t + agent.x * 17 + agent.y * 11;
+      const still = motion.matches;
+      const bob = still ? 0 : Math.floor(phase / (walking ? 185 : 970)) % 2;
+      const hand = still ? 0 : Math.floor(phase / 260) % 2;
+      const blink = !still && phase % 3400 > 3220;
+      const tone = { o: ink, c: look.coat, d: look.shade, s: look.skin, h: look.hair, l: cream };
+      rect(x - 7, y + 21, 15, 2, "#463633");
+      rect(x - 5, y + 19 + (walking ? hand : 0), 4, 3, look.shade);
+      rect(x + 2, y + 19 + (walking ? 1 - hand : 0), 4, 3, look.shade);
+      sprite(x - 8, y + 10, [
+        ".....oooooo.....", "...oodccccdoo...", "..odccccccccdo..", ".odcclccccccdco.",
+        ".odcccccccccdco.", ".odcddddccccdco.", "..odccccccccdo..", "...oddccccddo...",
+        "....oddddddo....", ".....oooooo....."
+      ], tone);
+      const hy = y + bob;
+      const head = look.hood ? [
+        "....cccccc....", "..cccllccccc..", ".ccclccccccdc.", ".ccloooooccdc.",
+        "cccoossssodddc", "cccosssssocddc", "ccosslsssodddc", ".cdosssscdddc.",
+        ".cddossoodddc.", "..cddddddddc..", "....dddddd...."
+      ] : [
+        "....hhhhhh....", "..hhhhhhhhh...", "..hhhhhhhhhh..", ".hhhshhshhhh..",
+        ".hhssssssshh..", ".hsssssssssh..", "..ssssssssss..", "..sssssssss...",
+        "...sssssss....", "....sssss.....", ".....ddd......"
+      ];
+      sprite(x - 7, hy, head, tone);
+      if (look.cap) {
+        rect(x - 6, hy + 1, 11, 4, look.cap);
+        rect(x - 5, hy, 8, 1, "#c9a878");
+        rect(x - 6, hy + 4, 13, 1, "#654e3f");
+      }
+      const eyeY = hy + 6;
+      if (look.glasses) {
+        rect(x - 4, eyeY - 1, 8, 1, "#493c35");
+        px(x - 4, eyeY, "#493c35");
+        px(x + 3, eyeY, "#493c35");
+      }
+      if (!blink) {
+        px(x - 2, eyeY, ink);
+        px(x + 2, eyeY, ink);
+      }
+      if (!look.hood) px(x, hy + 8, "#754c40");
+      if (look.phone && !walking) {
+        rect(x - 9, y + 12, 4, 6, "#322b30");
+        rect(x - 8, y + 12, 2, 4, "#a8bdbe");
+        rect(x - 9, y + 16, 2, 2, look.skin);
+      } else {
+        rect(x - 8, y + 13 + hand * 2, 3, 2, look.skin);
+      }
+      rect(x + 5, y + 14 - hand * 2, 3, 2, look.skin);
+    }
+
+    function nameplate(agent, active) {
+      const mark = pixelText(agent.name, labelFont, active ? "#3d2c24" : cream, 8);
+      const x = agent.x - Math.floor(mark.width / 2);
+      const y = agent.y - 23;
+      rect(x - 3, y - 1, mark.width + 6, 12, "#513c33");
+      rect(x - 2, y - 1, mark.width + 4, 11, active ? accent : "#49362e");
+      ctx.drawImage(mark, x, y - 3);
+    }
+
+    function speech({ index, line: words }) {
+      const agent = AGENTS[index];
+      const message = pixelText(words, bubbleFont, "#3f3028", 10);
+      const width = message.width + 10;
+      const x = Math.max(3, Math.min(W - width - 3, agent.x - Math.floor(width / 2)));
+      const above = agent.y < 100;
+      const y = above ? agent.y - 42 : agent.y + 30;
+      rect(x + 2, y + 1, width, 15, "#4b382e");
+      rect(x, y, width, 15, "#443128");
+      rect(x + 1, y + 1, width - 2, 13, "#f3dfb8");
+      rect(agent.x - 2, y + (above ? 13 : -1), 5, 3, "#f3dfb8");
+      rect(agent.x - 1, y + (above ? 16 : -2), 3, 1, "#f3dfb8");
+      px(agent.x, y + (above ? 17 : -3), "#f3dfb8");
+      ctx.drawImage(message, x + 5, y - 2);
+    }
+
+    function route({ x, y }) {
+      const aisle = y + 19;
+      const points = [
+        [x + 3, y + 6], [x + 3, aisle], [276, aisle],
+        [276, 60], [266, 53]
+      ];
+      const segments = points.slice(1).map(([toX, toY], i) => {
+        const [fromX, fromY] = points[i];
+        return { fromX, fromY, toX, toY, length: Math.hypot(toX - fromX, toY - fromY) };
+      });
+      return { segments, total: segments.reduce((sum, segment) => sum + segment.length, 0) };
+    }
+
+    function walkPosition(walk) {
+      const { segments, total } = walk.path;
+      const travelled = (elapsed - walk.start) * 0.051;
+      const coffeeBreak = 58;
+      let distance = Math.min(travelled, total, Math.max(0, 2 * total + coffeeBreak - travelled));
+      for (const segment of segments) {
+        if (distance <= segment.length) {
+          const progress = distance / segment.length;
+          return [
+            Math.round(segment.fromX + (segment.toX - segment.fromX) * progress),
+            Math.round(segment.fromY + (segment.toY - segment.fromY) * progress),
+            travelled < total || travelled > total + coffeeBreak
+          ];
+        }
+        distance -= segment.length;
+      }
+      return [266, 53, false];
+    }
+
+    function activity(agent) {
+      const window = agent.activity;
+      return window && agent.status === "au travail" && minute >= window.from && minute <= window.to
+        ? window.label : agent.status;
+    }
+
+    function updateStatus(agent) {
+      const label = activity(agent);
+      const status = byId("status");
+      if (status.textContent !== label) status.textContent = label;
+      byId("dot").dataset.state = label === agent.status ? agent.status : "prévu";
+    }
+
+    function readTime(date) {
+      const now = date.getHours() * 60 + date.getMinutes();
+      if (now !== minute) {
+        minute = now;
+        updateStatus(AGENTS[selected]);
+      }
+    }
+
+    function draw(date = new Date()) {
+      if (!ready || document.hidden) return;
+      readTime(date);
+      const t = motion.matches ? 0 : elapsed;
+      floor();
+      backWall(date);
+      coffee();
+      plant(10, 67);
+      plant(374, 171);
+      AGENTS.forEach((agent, i) => {
+        const active = selected === i;
+        rug(agent, active);
+        desk(agent, t, !motion.matches && walker?.index === i);
+      });
+      if (walker && !motion.matches) {
+        const [x, y, moving] = walkPosition(walker);
+        character(AGENTS[walker.index], x, y, t, moving);
+      }
+      AGENTS.forEach((agent, i) => nameplate(agent, selected === i));
+      if (motion.matches) speech({ index: 5, line: AGENTS[5].lines[0] });
+      else if (bubble && elapsed < bubble.until) speech(bubble);
+    }
+
+    function tick(timestamp) {
+      animationId = 0;
+      if (document.hidden || motion.matches) return;
+      if (lastFrame) elapsed += Math.min(timestamp - lastFrame, 100);
+      lastFrame = timestamp;
+      if (elapsed - lastDraw >= 75) {
+        lastDraw = elapsed;
+        if (elapsed >= nextBubble) {
+          const choices = AGENTS.map((_, i) => i).filter(i => i !== walker?.index && i !== bubble?.index);
+          const index = choices[Math.floor(Math.random() * choices.length)];
+          const lines = AGENTS[index].lines;
+          bubble = { index, line: lines[Math.floor(Math.random() * lines.length)], until: elapsed + 3300 };
+          nextBubble = elapsed + 5300 + Math.random() * 1900;
+        }
+        if (walker && elapsed >= walker.end) walker = null;
+        if (elapsed >= nextCoffee) {
+          const choices = AGENTS.map((_, i) => i).filter(i => !bubble || elapsed >= bubble.until || i !== bubble.index);
+          const index = choices[Math.floor(Math.random() * choices.length)];
+          const path = route(AGENTS[index]);
+          const end = elapsed + (2 * path.total + 58) / 0.051;
+          walker = { index, start: elapsed, end, path };
+          nextCoffee = end + 18000 + Math.random() * 11000;
+        }
+        draw();
+      }
+      animationId = requestAnimationFrame(tick);
+    }
+
+    function scheduleClock() {
+      clockId = setTimeout(() => {
+        draw();
+        scheduleClock();
+      }, 60000 - Date.now() % 60000);
+    }
+
+    function syncLoop() {
+      cancelAnimationFrame(animationId);
+      clearTimeout(clockId);
+      lastFrame = 0;
+      if (!ready || document.hidden) return;
+      draw();
+      if (motion.matches) scheduleClock();
+      else animationId = requestAnimationFrame(tick);
+    }
+
+    function select(index, focus = false) {
+      selected = index;
+      const agent = AGENTS[index];
+      for (const field of ["name", "role", "schedule", "host", "note"]) byId(field).textContent = agent[field];
+      readTime(new Date());
+      updateStatus(agent);
+      buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(i === selected)));
+      if (focus) buttons[index].focus();
+      draw();
+    }
+
+    const buttons = AGENTS.map(({ id, name }, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.id = "btn-" + id;
+      button.textContent = name;
+      button.setAttribute("aria-controls", "panel");
+      button.addEventListener("click", () => select(index));
+      return button;
+    });
+    navigation.replaceChildren(...buttons);
+
+    function hitTest(event) {
+      const bounds = canvas.getBoundingClientRect();
+      const x = (event.clientX - bounds.left) * W / bounds.width;
+      const y = (event.clientY - bounds.top) * H / bounds.height;
+      return AGENTS.findIndex(agent =>
+        x >= agent.x - 34 && x <= agent.x + 34 && y >= agent.y - 24 && y <= agent.y + 35
+      );
+    }
+
+    canvas.addEventListener("pointermove", event => {
+      canvas.style.cursor = event.pointerType !== "touch" && hitTest(event) !== -1 ? "pointer" : "";
+    });
+    canvas.addEventListener("pointerleave", () => { canvas.style.cursor = ""; });
+    canvas.addEventListener("click", event => {
+      const index = hitTest(event);
+      if (index !== -1) select(index);
+    });
+    document.addEventListener("keydown", event => {
+      if ((event.key !== "ArrowLeft" && event.key !== "ArrowRight") ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      const direction = event.key === "ArrowRight" ? 1 : -1;
+      select((selected + direction + AGENTS.length) % AGENTS.length, true);
+    });
+
+    const ro = new ResizeObserver(([entry]) => {
+      const scale = Math.max(1, Math.floor(entry.contentRect.width / W));
+      canvas.style.width = W * scale + "px";
+      canvas.style.height = H * scale + "px";
+    });
+    ro.observe(frame);
+    document.addEventListener("visibilitychange", syncLoop);
+    motion.addEventListener("change", syncLoop);
+    {
+      const stepsList = byId("steps");
+      for (const step of DATA.etapes) {
+        const state = DATA.etat[step.id] || "à faire";
+        const li = document.createElement("li");
+        li.dataset.state = state;
+        const id = document.createElement("b"); id.textContent = step.id;
+        const title = document.createElement("span"); title.textContent = step.titre;
+        const meta = document.createElement("small"); meta.textContent = (LABEL[state] || state) + " · " + (NAMES[step.agent] || step.agent);
+        li.append(id, title, meta);
+        stepsList.append(li);
+      }
+      const feed = byId("feed");
+      for (const event of DATA.evenements.slice(-14).reverse()) {
+        const li = document.createElement("li");
+        const time = document.createElement("time"); time.dateTime = event.ts;
+        time.textContent = new Date(event.ts).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "medium" });
+        const who = document.createElement("span"); who.className = "who"; who.textContent = NAMES[event.agent] || event.agent;
+        const msg = document.createElement("span"); msg.className = "msg"; msg.textContent = event.message.split("\n")[0];
+        li.append(time, who, msg);
+        feed.append(li);
+      }
+      const done = DATA.etapes.filter(step => DATA.etat[step.id] === "fait").length;
+      byId("subtitle").textContent = `8 agents · plan validé de ${DATA.etapes.length} étapes · ${done} faites dans le labo.`;
+      byId("releve").textContent = DATA.genere_le
+        ? "Relevé du " + new Date(DATA.genere_le).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) + " (" + DATA.source + ")."
+        : "Aucun relevé : lancer exporter.py.";
+    }
+    select(0);
+
+    const loadFonts = async () => {
+      if (document.fonts) {
+        const results = await Promise.allSettled([document.fonts.load(labelFont), document.fonts.load(bubbleFont)]);
+        await document.fonts.ready;
+        if (results[0].status === "rejected") labelFont = "bold 8px monospace";
+        if (results[1].status === "rejected") bubbleFont = "11px monospace";
+      }
+      ctx.imageSmoothingEnabled = false;
+      ready = true;
+      syncLoop();
+    };
+    void loadFonts();
+  }
+  </script>
+</body>
+</html>
