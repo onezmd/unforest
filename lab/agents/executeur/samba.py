@@ -23,6 +23,15 @@ def samba_tool(runner, *args, authenticated=False, check=True, timeout=30):
     return runner.run(command, env_secret=authenticated, check=check, timeout=timeout)
 
 
+def create_user(runner, login, *options, password=None):
+    # Feed the local Samba password prompt twice using a shell builtin and stdin.
+    command = 'printf "%s\\n%s\\n" "$PASSWD" "$PASSWD" | env -u PASSWD samba-tool user create "$@"'
+    secret = {"password": password} if password is not None else {"env_secret": True, "user_secret": True}
+    return runner.run(["sudo", "-n", "--preserve-env=PASSWD", "podman", "exec", "-e", "PASSWD", "dc02",
+                       "sh", "-ec", command, "sh", login, "--use-username-as-cn", *options],
+                      **secret, check=True, timeout=30)
+
+
 def host_name(dsa):
     return dsa.strip().split("\\")[-1].split(".")[0].casefold()
 

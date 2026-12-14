@@ -95,9 +95,10 @@ def functional_levels(runner):
     return expected, detail
 
 
-def fsmo(runner):
-    result = samba_tool(runner, "fsmo", "show")
-    holders = dict(re.findall(r"(?mi)^[ \t]*(\w+Role)\s+owner:[ \t]*(CN=NTDS Settings,CN=[^\r\n]+)", result.stdout))
+def fsmo(runner, *, stdout=None):
+    if stdout is None:
+        stdout = samba_tool(runner, "fsmo", "show").stdout
+    holders = dict(re.findall(r"(?mi)^[ \t]*(\w+Role)\s+owner:[ \t]*(CN=NTDS Settings,CN=[^\r\n]+)", stdout))
     missing = FSMO_ROLES - holders.keys()
     detail = [f"{role} = {owner}" for role, owner in sorted(holders.items())]
     if missing:
