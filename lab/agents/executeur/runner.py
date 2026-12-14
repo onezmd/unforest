@@ -1,6 +1,7 @@
 """Log command results and report deterministic checks."""
 
 import os
+import re
 import shlex
 import subprocess
 
@@ -13,12 +14,15 @@ class Runner:
         self.out = out
         self.agent = agent
         self.password = os.environ.get("LAB_ADMIN_PASSWORD")
+        self.user_password = os.environ.get("LAB_USER_PASSWORD")
+        secrets = sorted({self.password, self.user_password} - {None, ""}, key=len, reverse=True)
+        self.secret_pattern = re.compile("|".join(map(re.escape, secrets))) if secrets else None
         self.checks = []
         self.artefacts = []
 
     def redact(self, text):
-        if self.password:
-            return text.replace(self.password, "[MASQUÉ]")
+        if self.secret_pattern:
+            return self.secret_pattern.sub("[MASQUÉ]", text)
         return text
 
     def log(self, text):
@@ -35,20 +39,23 @@ class Runner:
                 sanitized = sanitized[:2000] + "\n[… sortie tronquée …]\n" + sanitized[-2000:]
             self.log(f"{label}:\n{sanitized}")
 
-    def run(self, cmd, *, env_secret=False, check=False, timeout):
+    def run(self, cmd, *, env_secret=False, user_secret=False, check=False, timeout):
         env = os.environ.copy()
         env.pop("LAB_ADMIN_PASSWORD", None)
+        env.pop("LAB_USER_PASSWORD", None)
         env.pop("PASSWD", None)
         env["LC_ALL"] = "C"
-        if self.password and any(self.password in arg for arg in cmd):
+        if self.secret_pattern and any(self.secret_pattern.search(arg) for arg in cmd):
             raise ValueError("Le mot de passe doit être transmis par l’environnement.")
         label = shlex.join(cmd)
         self.log(f"$ {label}")
         try:
             if env_secret:
-                if not self.password:
-                    raise ValueError("LAB_ADMIN_PASSWORD doit être défini.")
-                env["PASSWD"] = self.password
+                password = self.user_password if user_secret else self.password
+                if not password:
+                    variable = "LAB_USER_PASSWORD" if user_secret else "LAB_ADMIN_PASSWORD"
+                    raise ValueError(f"{variable} doit être défini.")
+                env["PASSWD"] = password
             result = subprocess.run(
                 cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                 encoding="utf-8", errors="replace", check=False, timeout=timeout,

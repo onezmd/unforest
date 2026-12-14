@@ -8,17 +8,36 @@ source ~/.config/n9la/labo.env
 .venv/bin/python agents/executeur/executer.py --etat
 .venv/bin/python agents/executeur/executer.py --etape E1
 .venv/bin/python agents/executeur/executer.py --etape E2
+.venv/bin/python agents/executeur/executer.py --etape E6
+.venv/bin/python agents/executeur/executer.py --etape E7
 ```
 
 - E1 reads the two domain controllers. It records the DC02 OS and Samba versions, checks the five inbound replication naming contexts in both directions, checks Samba database integrity and the domain and forest levels, lists all seven FSMO holders, and compares the DNS record sets for both zones. The report includes the observed record counts.
 - E2 requires a running DC01 and at least 4 GB (4,000,000,000 bytes) free on `/srv/labo`. It takes the live `avant-fsmo` snapshot with memory, creates a Samba online backup and a tar archive of the stopped DC02 bind mounts, and saves the nftables ruleset. It restarts DC02 even if the data archive fails and gives inbound replication up to 120 seconds to recover. Each backup directory under `/srv/labo/sauvegardes` is root-owned with mode `0700`.
 - `--refaire` allows a completed step to run again. For E2, it also replaces an existing `avant-fsmo` snapshot. Older backup directories keep their archives, and their restoration scripts check that the current snapshot belongs to their own backup before reverting it.
-- Samba authentication uses `LAB_ADMIN_PASSWORD` from the environment. The executor supplies `PASSWD` through `sudo -n --preserve-env=PASSWD` and `podman exec -e PASSWD`. The Fedora sudo policy must allow preserving that variable for the authenticated commands.
+- Samba authentication uses `LAB_ADMIN_PASSWORD` from the environment. E7 also uses `LAB_USER_PASSWORD` to test `PME\julien.morel`. The executor supplies `PASSWD` through `sudo -n --preserve-env=PASSWD` and `podman exec -e PASSWD`. The Fedora sudo policy must allow preserving that variable for the authenticated commands.
 - `--rapport` uses the configured headless Claude CLI for a five-line French report. The checks determine the verdict independently. Report errors go to the step journal.
 
-The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of E2 host artifacts. E3 through E17 are listed in `--etat` and require future runbooks.
+The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of E2 host artifacts. E8 through E17 are listed in `--etat` and require future runbooks.
 
 E2 writes `restaurer.sh` with mode `0700` and runs `bash -n` on it. During a recovery, invoke the matching script as root. The script validates both archive digests and the snapshot description, reverts DC01, stops DC02, moves its current bind-mount data aside, extracts the exact data archive and starts DC02. It prints post-restore checks for the operator.
+
+## File server and share migration
+
+- E6 checks DC02 replication and probes `10.50.0.30` with host `ping` and `arping` on `virbr-n9la-src`. It creates or resumes the rootful `fichiers` container on `n9la-src` with a 512 MiB limit. It seeds a missing `smb.conf` from `lab/target/fichiers`, saves an existing configuration as `smb.conf.avant-E6`, and sets `winbind expand groups = 1` for the NSS member lookup. `--refaire` leaves the domain when joined and replaces the container with its data mounts retained.
+- E7 reads `agents/inventaire/out/inventaire.json`, reads fresh SHA-256 hashes on DC01, and verifies a temporary `mget` copy before changing the target shares. It sets the share ACLs and protected root DACLs, then writes files to the target over SMB so they inherit the root permissions. The final checks compare five files totaling 130 bytes and exercise visibility and access with both lab accounts.
+- To roll back E7, restore `/srv/labo/fichiers/etc/smb.conf.avant-E7` over `smb.conf` to remove the five share sections and reload with `sudo -n podman exec fichiers smbcontrol smbd reload-config`. Empty the contents of `/srv/labo/fichiers/partages` on the host. The original DC01 shares remain intact.
+
+### E6 and E7 assumptions to verify on the lab host
+
+1. `net ads join --no-dns-updates -U 'PME\administrator' -S dc02.pme.lan` reads `PASSWD` from the environment. Verify `net ads leave` and the authenticated SMB commands accept it as well. The executor supplies it through `podman exec -e PASSWD` with stdin closed.
+2. `smbcacls //SERVER/SHARE '' --sddl` uses an empty filename for the root and emits a single-line SDDL. Verify `--set='D:P(...)'` (`-S`), `--set-security-info=4` and `--propagate-inheritance` preserve the DACL and its `P` flag and propagate inheritable ACEs to existing children.
+3. `sharesec SHARE --replace='S-1-5-18:ALLOWED/0/FULL,S-1-5-32-544:ALLOWED/0/FULL,<SID>:ALLOWED/0/CHANGE'` accepts the ACL list. Verify `--view` prints each entry as `ACL:<SID>:ALLOWED/0x0/<RIGHT>` and `wbinfo -n 'PME\Group'` starts its line with a SID followed by a space.
+4. `wbinfo -g` lists one group per line, optionally prefixed `PME\`.
+5. With `winbind use default domain = no` and expansion enabled, `getent group 'PME\Direction'` returns a `name:password:gid:members` row with a populated member field.
+6. `smbclient -g -L //10.50.0.30` exits successfully and lists SMB disk shares in `Disk|Name|Comment` rows. The access checks expect `-c ls` to exit nonzero with `NT_STATUS_ACCESS_DENIED` for `julien.morel` on Compta.
+7. Podman exposes the network IP and MAC in `NetworkSettings.Networks[n9la-src]` and `.HostConfig.Memory` in bytes. Host iputils `arping -D` exits zero with no duplicate reply. The active-address probe reads `reply from IP [MAC]` rows.
+8. The authenticated `samba-tool dns query ... fichiers A` prints existing values as `A: IP ...`. For a missing record it reports `WERR_DNS_ERROR_NAME_DOES_NOT_EXIST`, `WERR_DNS_ERROR_RECORD_DOES_NOT_EXIST`, or a successful reply with `Records=0`.
 
 ## Samba output formats used by the checks
 

@@ -17,6 +17,7 @@ sys.path.insert(0, str(HERE.parent / "architecte"))
 import architecte
 from common import llm
 from construction import run_e1
+from fichiers import run_e6, run_e7
 from retour_arriere import run_e2
 from migration import run_e3
 from politiques import run_e4, run_e5
@@ -24,7 +25,7 @@ from runner import Runner
 
 PLAN_OUT = HERE.parent / "architecte" / "out"
 OUT = HERE / "out"
-RUNBOOKS = {"E1": run_e1, "E2": run_e2, "E3": run_e3, "E4": run_e4, "E5": run_e5}
+RUNBOOKS = {"E1": run_e1, "E2": run_e2, "E3": run_e3, "E4": run_e4, "E5": run_e5, "E6": run_e6, "E7": run_e7}
 
 
 def now():
