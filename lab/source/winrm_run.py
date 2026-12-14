@@ -83,7 +83,8 @@ def open_when_ready(user, password, wait_seconds, check_dns):
     raise RuntimeError(f"DC01 did not become ready at {HOST}.{last_error}")
 
 
-def run_powershell(protocol, shell, script, stdin=None):
+def capture_powershell(protocol, shell, script, stdin=None):
+    """Run an in-memory PowerShell command and return (stdout, stderr, status)."""
     # Progress records otherwise reach stderr as CLIXML noise; child scripts inherit this preference.
     script = "$ProgressPreference = 'SilentlyContinue'\n" + script
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
@@ -95,13 +96,17 @@ def run_powershell(protocol, shell, script, stdin=None):
     try:
         if stdin is not None:
             protocol.send_command_input(shell, command, stdin, end=True)
-        stdout, stderr, status = protocol.get_command_output(shell, command)
-        print(stdout.decode("utf-8", errors="replace"), end="", flush=True)
-        print(stderr.decode("utf-8", errors="replace"), end="", file=sys.stderr, flush=True)
-        return status
+        return protocol.get_command_output(shell, command)
     finally:
         with suppress(*WINRM_ERRORS):
             protocol.cleanup_command(shell, command)
+
+
+def run_powershell(protocol, shell, script, stdin=None):
+    stdout, stderr, status = capture_powershell(protocol, shell, script, stdin)
+    print(stdout.decode("utf-8", errors="replace"), end="", flush=True)
+    print(stderr.decode("utf-8", errors="replace"), end="", file=sys.stderr, flush=True)
+    return status
 
 
 def upload(protocol, shell, path, data):
@@ -161,13 +166,18 @@ try {{
             protocol.close_shell(shell)
 
 
+def wait_seconds():
+    wait = os.environ.get("LAB_WAIT_SECONDS") or "3600"
+    if not re.fullmatch(r"0|[1-9][0-9]{0,4}", wait):
+        raise ValueError("LAB_WAIT_SECONDS must be an integer from 0 to 99999.")
+    return int(wait)
+
+
 def main(argv):
     if len(argv) != 1 or not argv[0].endswith(".ps1") or not Path(argv[0]).is_file():
         raise ValueError("Usage: winrm_run.py <file.ps1>")
     file = Path(argv[0]).resolve()
-    wait = os.environ.get("LAB_WAIT_SECONDS") or "3600"
-    if not re.fullmatch(r"0|[1-9][0-9]{0,4}", wait):
-        raise ValueError("LAB_WAIT_SECONDS must be an integer from 0 to 99999.")
+    wait = wait_seconds()
     parameter, stdin = script_input(file.name)
     check_dns = parameter == "UserPassword"
     if check_dns and not shutil.which("dig"):
@@ -184,7 +194,7 @@ def main(argv):
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
             password = getpass.getpass("DC01 Administrator password: ")
-    protocol, shell = open_when_ready(user, password, int(wait), check_dns)
+    protocol, shell = open_when_ready(user, password, wait, check_dns)
     return run_script(protocol, shell, data, parameter, stdin)
 
 
