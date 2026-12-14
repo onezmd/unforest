@@ -5,15 +5,17 @@ The Fedora 45 host runs `n9la-dc01` on `qemu:///system` with 2 vCPUs, 2560 MiB o
 ## Prepare the host
 
 ```bash
-cd ~/n9la/lab
-sudo dnf install xorriso python3 policycoreutils-python-utils openssh-clients sshpass bind-utils openldap-clients samba-client wimlib-utils
+cd ~/n9la
+sudo dnf install xorriso python3 python3-pip policycoreutils-python-utils bind-utils openldap-clients samba-client wimlib-utils
+python3 -m venv lab/.venv
+lab/.venv/bin/pip install pywinrm
+cd lab
 virsh -c qemu:///system uri
 findmnt /srv/labo
 df -h /srv/labo
 ```
 
 - Use `/srv/donnees/iso/SERVER_EVAL_x64FRE_en-us.iso` or set `LAB_WINDOWS_ISO` to its absolute path. QEMU must be able to traverse the ISO's parent directories and read the file under Fedora's DAC and SELinux policies. `/srv/labo` must be mounted. The VM script labels that volume `virt_image_t` with a persistent SELinux rule.
-- Obtain the matching x64 **Windows Server 2022 Languages and Optional Features ISO** from Microsoft. Put its neutral amd64 OpenSSH Client and OpenSSH Server CABs in `/srv/donnees/iso/fod-2022`, or set `LAB_OPENSSH_FOD_DIR` to the directory holding both CABs. Server 2022 requires an offline feature source on this network. [Microsoft Features on Demand documentation](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/features-on-demand-v2--capabilities) · [Microsoft OpenSSH offline install guide](https://learn.microsoft.com/en-us/troubleshoot/windows-server/system-management-components/cant-install-openssh-features)
 - The default **12 GiB virtual disk** is an experiment on this host. Microsoft gives a 32 GB minimum. If Setup rejects the disk, or servicing and AD DS run out of space, provision backing storage with sufficient headroom and use `LAB_DISK_GIB=32 ./source/create-vm.sh --force`. A sparse disk can advertise 32 GiB on a 14 GiB volume and still exhaust the volume as it grows. Watch `df -h /srv/labo`. [Microsoft hardware requirements](https://learn.microsoft.com/en-us/windows-server/get-started/hardware-requirements)
 
 ### Confirm the WIM image name
@@ -33,13 +35,12 @@ Alternatively, `7z l "$iso"` shows the exact image-file path. On a filesystem wi
 
 ## Build and verify
 
-Run this on Fedora after putting the two CABs in place. Enter three different strong lab-only passwords. Use 12–127 printable ASCII characters without spaces, including upper/lower case, a digit and punctuation. The user password seeds the 15 fictitious accounts. Keep it available for later verification. With `sshpass` installed, provisioning after the initial inputs and `sudo -v` runs headlessly.
+Run this on Fedora after preparing the host. Enter three different strong lab-only passwords. Use 12–127 printable ASCII characters without spaces, including upper/lower case, a digit and punctuation. The user password seeds the 15 fictitious accounts. Keep it available for later verification. Provisioning after the initial inputs and `sudo -v` runs headlessly.
 
 ```bash
 cd ~/n9la/lab
 (
     set -e
-    export LAB_OPENSSH_FOD_DIR=/srv/donnees/iso/fod-2022
     read -rsp 'DC01 Administrator password: ' LAB_ADMIN_PASSWORD; printf '\n'
     read -rsp 'DSRM password: ' LAB_DSRM_PASSWORD; printf '\n'
     read -rsp 'Lab user password: ' LAB_USER_PASSWORD; printf '\n'
@@ -48,24 +49,24 @@ cd ~/n9la/lab
     ./source/build-media.sh
     ./source/create-vm.sh
     ./source/run-remote.sh ./source/promote-dc.ps1
-    LAB_SSH_USER='pme\administrator' ./source/run-remote.sh ./source/populate.ps1
+    LAB_WINRM_USER='PME\administrator' ./source/run-remote.sh ./source/populate.ps1
     ./source/verify.sh
 )
 ```
 
 | Step | Estimated time on the i5 host | How to tell it worked |
 | --- | --- | --- |
-| `build-media.sh` | Under 1 minute | `n9la-seed.iso` exists with mode `0600`. The ISO contains the rendered answer file, three PowerShell scripts and both CABs. |
-| `create-vm.sh` | Under 1 minute to launch, then 15–45 minutes for Windows and the offline feature | `virsh -c qemu:///system domstate n9la-dc01` reports `running`, then TCP 22 becomes reachable. |
-| `run-remote.sh promote-dc.ps1` | 5–15 minutes after SSH is ready, including reboot | `dig @10.50.0.10 +short SRV _ldap._tcp.pme.lan` returns `dc01.pme.lan.` on port 389. |
+| `build-media.sh` | Under 1 minute | `n9la-seed.iso` exists with mode `0600`. The ISO contains the rendered answer file and three PowerShell scripts. |
+| `create-vm.sh` | Under 1 minute to launch, then 15–45 minutes for Windows and first-logon setup | `virsh -c qemu:///system domstate n9la-dc01` reports `running`, then TCP 5985 becomes reachable. |
+| `run-remote.sh promote-dc.ps1` | 5–15 minutes after WinRM is ready, including reboot | `dig @10.50.0.10 +short SRV _ldap._tcp.pme.lan` returns `dc01.pme.lan.` on port 389. |
 | `run-remote.sh populate.ps1` | 1–5 minutes after the DC is ready | The script reports `C:\n9la\source-summary.json`. |
 | `verify.sh` | Under 1 minute | All checks print `PASS` and the exit code is zero. |
 
 Windows Setup wipes guest disk 0 and uses a BIOS/MBR layout with an active NTFS system partition and a Windows partition. This keeps the layout simple and works with SeaBIOS without an EFI partition or variable store. A blank disk falls through to the installer CD. After Setup writes the MBR, the installed disk boots first. Both CDs stay attached for first logon. If Setup stalls, get the localhost-only VNC display with `virsh -c qemu:///system vncdisplay n9la-dc01` and check `C:\Windows\Panther\setuperr.log` or `C:\n9la\bootstrap.log` once available.
 
-First logon uses the built-in Administrator once to configure networking, WinRM and OpenSSH. WinRM Basic over HTTP sends credentials in clear text, so the bootstrap permits TCP 5985 only from Fedora's `10.50.0.1`. SSH is the provisioning transport and is also restricted to that host address. `run-remote.sh` copies each script via SFTP, then runs it with Windows PowerShell. DSRM and user passwords travel through the encrypted SSH session on standard input. Without `sshpass`, OpenSSH can prompt on the terminal for each copy and execution, or authenticate using a configured key. The helper records the host key on first use in `lab/known_hosts` and rejects a changed key. After an intentional rebuild, run `ssh-keygen -f ./known_hosts -R 10.50.0.10` if a key was recorded.
+First logon uses the built-in Administrator once to configure networking and WinRM. The bootstrap permits WinRM over HTTP on TCP 5985 only from Fedora's `10.50.0.1` and disables Basic authentication and unencrypted WinRM messages. `run-remote.sh` uses pywinrm from `lab/.venv` with NTLM message encryption to upload each script, verify its SHA-256 and run it with Windows PowerShell. DSRM and user passwords travel on standard input inside the encrypted session. If `LAB_ADMIN_PASSWORD` is unset, the runner prompts for it.
 
-Promotion uses `Win2012R2` for both domain and forest levels to allow a later Samba AD DC join with a Samba release that supports those levels. After the reboot, the population helper waits for AD DNS and the guest script waits for SYSVOL and NETLOGON. `LAB_WAIT_SECONDS` sets the host wait timeout, which defaults to 3600 seconds. Pass `LAB_SSH_USER='pme\administrator'` when running other scripts after promotion. [Microsoft functional-level parameters](https://learn.microsoft.com/en-us/powershell/module/addsdeployment/install-addsforest?view=windowsserver2022-ps)
+Promotion uses `Win2012R2` for both domain and forest levels to allow a later Samba AD DC join with a Samba release that supports those levels. After the reboot, the population helper waits for AD DNS and a successful WinRM login, and the guest script waits for SYSVOL and NETLOGON. `LAB_WAIT_SECONDS` sets the host wait timeout, which defaults to 3600 seconds. `LAB_WINRM_USER` defaults to `administrator`. Set it to `PME\administrator` for scripts run after promotion. [Microsoft functional-level parameters](https://learn.microsoft.com/en-us/powershell/module/addsdeployment/install-addsforest?view=windowsserver2022-ps)
 
 ### Verify policies and keep the baseline
 

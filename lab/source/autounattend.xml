@@ -82,7 +82,7 @@
       <FirstLogonCommands>
         <SynchronousCommand wcm:action="add">
           <Order>1</Order>
-          <Description>Configure DC01 networking, WinRM and offline OpenSSH</Description>
+          <Description>Configure DC01 networking and WinRM</Description>
           <CommandLine>powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$media = Get-Volume -FileSystemLabel 'N9LA_SEED' | Select-Object -First 1; &amp; ($media.DriveLetter + ':\bootstrap.ps1')"</CommandLine>
         </SynchronousCommand>
       </FirstLogonCommands>

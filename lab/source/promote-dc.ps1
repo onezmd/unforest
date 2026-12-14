@@ -20,6 +20,6 @@ Install-ADDSForest -DomainName 'pme.lan' -DomainNetbiosName 'PME' -InstallDns `
     -ForestMode Win2012R2 -DomainMode Win2012R2 -SafeModeAdministratorPassword $DsrmPassword `
     -NoRebootOnCompletion -Force
 
-# Leave time for SSH to return the deployment result before the reboot.
+# Leave time for WinRM to return the deployment result before the reboot.
 shutdown.exe /r /t 15 /c 'Finish n9la domain controller promotion'
 if ($LASTEXITCODE -ne 0) { throw 'Promotion completed but scheduling the reboot failed.' }

@@ -14,7 +14,6 @@ if [[ ! $password =~ ^[[:graph:]]{12,127}$ || ! $password =~ [[:upper:]] ||
     fail 'Set LAB_ADMIN_PASSWORD to 12–127 printable ASCII characters without spaces, including upper/lower case, a digit and punctuation. Avoid the account name.'
 fi
 unset password
-: "${LAB_OPENSSH_FOD_DIR:?Set LAB_OPENSSH_FOD_DIR to the offline Server 2022 OpenSSH CAB directory}"
 command -v python3 >/dev/null || fail 'Install python3.'
 if command -v xorriso >/dev/null; then
     mkiso=(xorriso -as mkisofs)
@@ -24,16 +23,9 @@ else
     fail 'Install xorriso or genisoimage.'
 fi
 
-shopt -s nullglob nocaseglob
-client=("$LAB_OPENSSH_FOD_DIR"/*OpenSSH-Client-Package*amd64~~.cab)
-server=("$LAB_OPENSSH_FOD_DIR"/*OpenSSH-Server-Package*amd64~~.cab)
-if (( ${#client[@]} != 1 || ${#server[@]} != 1 )); then
-    fail 'Supply exactly one amd64 OpenSSH Client CAB and one amd64 OpenSSH Server CAB from the matching FoD media.'
-fi
 stage=$(mktemp -d -- "$src/../.media.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-mkdir -p -- "$stage/files/fod"
-cp -- "${client[0]}" "${server[0]}" "$stage/files/fod/"
+mkdir -- "$stage/files"
 cp -- "$src/"{bootstrap,promote-dc,populate}.ps1 "$stage/files/"
 python3 - "$src/autounattend.xml" "$stage/files/autounattend.xml" <<'PY'
 import html
