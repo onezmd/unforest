@@ -220,6 +220,10 @@ def resolve_dns(runner, zone, records):
     queries = defaultdict(set)
     for name, kind, value in records:
         owner = f"{zone}." if name == "@" else f"{name}.{zone}."
+        if kind == "SOA":
+            # AD-integrated DNS: each controller answers the SOA with itself as primary (seen in the lab:
+            # stored ns=dc01, dc02 answers ns=dc02). Expect the queried server; the other fields must match.
+            value = re.sub(r"\bns=[^,]+", f"ns={dns_name(f'dc02.{DOMAIN}')}", value)
         queries[owner, kind].add(str(ip_address(value)) if kind in {"A", "AAAA"} else value)
     missing = []
     resolved = 0

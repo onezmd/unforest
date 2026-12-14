@@ -2,11 +2,12 @@ import io
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE), str(HERE.parent)]
@@ -221,6 +222,9 @@ class E10Tests(unittest.TestCase):
             ({"extension": "Security", "name": "SecurityOptions",
               "value": r"<SecurityOptions><KeyName>MACHINE\System\CurrentControlSet\Services\NTDS\Parameters\LDAPServerIntegrity</KeyName></SecurityOptions>"},
              securite.EQUIVALENT),
+            ({"extension": "Security", "name": "SecurityOptions",
+              "value": r"<SecurityOptions><KeyName>MACHINE\System\CurrentControlSet\Services\LanManServer\Parameters\EnableSecuritySignature</KeyName></SecurityOptions>"},
+             securite.EQUIVALENT),
         ):
             with self.subTest(setting=setting):
                 self.assertEqual(securite.classify_gpo(setting)[0], expected)
@@ -244,6 +248,24 @@ class E10Tests(unittest.TestCase):
             self.assertEqual(len((out / "correspondance-gpo.md").read_text().splitlines()), 37)
             self.assertEqual(len(runner.artefacts), 2)
 
+    def test_real_lab_count_differs_from_the_plan_and_is_reported(self):
+        # Seen in the lab: 29 + 18 findings, while the plan (LLM summary) announced 33.
+        fixture = HERE.parent / "inventaire" / "tests" / "fixtures" / "pme-dupont.txt"
+        inventory = extract_inventory(fixture.read_bytes())
+        defaults = [gpo for gpo in inventory["gpos"] if gpo["id"] in securite.DEFAULT_GPO_IDS]
+        for gpo, count in zip(defaults, (29, 18), strict=True):
+            gpo["settings"] = [{"extension": "Security", "name": f"Unknown {i}"} for i in range(count)]
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            source = out / "inventaire.json"
+            source.write_text(json.dumps(inventory))
+            runner = Runner(io.StringIO(), out, "securite")
+            with patch.object(securite, "INVENTORY", source):
+                ok, detail = securite.gpo_correspondence(runner, out)
+            self.assertTrue(ok)
+            self.assertIn("47/47", detail)
+            self.assertIn("annonçait 33", detail)
+
     def test_missing_inventory_stops_before_touching_dc02(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
@@ -254,22 +276,31 @@ class E10Tests(unittest.TestCase):
             self.assertFalse(runner.checks[0]["ok"])
             self.assertIn("Inventaire absent", runner.checks[0]["detail"])
 
-    def test_smb_requires_both_rejection_and_success(self):
-        for signed, unsigned, expected in (
-            (result(), result(1, stderr="protocol negotiation failed: NT_STATUS_ACCESS_DENIED"), True),
-            (result(), result(1, stderr="NT_STATUS_IO_TIMEOUT"), False),
-            (result(1), result(1, stderr="NT_STATUS_ACCESS_DENIED"), False),
-            (result(), result(), False),
+    def test_smb_requires_a_signed_session_and_the_server_flag(self):
+        for signed, security, expected in (
+            (result(), 0x3, True),            # dc02 after E10, seen in the lab
+            (result(), 0x1, False),           # signing only enabled: the fichiers member server
+            (result(1), 0x3, False),
         ):
-            with self.subTest(signed=signed, unsigned=unsigned), patch.object(securite, "sh", side_effect=[signed, unsigned]) as sh:
-                self.assertEqual(securite.check_smb_signing(None)[0], expected)
-                self.assertIn("client signing=required", sh.call_args_list[0].args[1])
-                self.assertIn("client signing=disabled", sh.call_args_list[1].args[1])
-        with patch.object(securite, "sh", side_effect=[result(), result(1, stderr="Server requires SMB signing")]) as sh:
-            self.assertTrue(securite.check_smb_signing(None, kerberos=True)[0])
-            for call in sh.call_args_list:
-                self.assertIn("--use-kerberos=required", call.args[1])
-                self.assertIn("//dc02.pme.lan/netlogon", call.args[1])
+            with self.subTest(signed=signed, security=security), patch.object(securite, "sh", return_value=signed) as sh:
+                self.assertEqual(securite.check_smb_signing(None, probe=lambda ip: security)[0], expected)
+                self.assertIn("client signing=required", sh.call_args.args[1])
+        with patch.object(securite, "sh", return_value=result()):
+            self.assertFalse(securite.check_smb_signing(None, probe=Mock(side_effect=OSError("refused")))[0])
+        with patch.object(securite, "sh", return_value=result()) as sh:
+            self.assertTrue(securite.check_smb_signing(None, kerberos=True, probe=lambda ip: 0x3)[0])
+            self.assertIn("--use-kerberos=required", sh.call_args.args[1])
+            self.assertIn("//dc02.pme.lan/netlogon", sh.call_args.args[1])
+
+    def test_smb2_security_mode_parses_a_negotiate_answer(self):
+        answer = b"\xfeSMB" + b"\0" * 60 + b"\x41\x00\x03\x00"
+        connection = MagicMock()
+        connection.__enter__.return_value.recv.side_effect = [struct.pack(">I", len(answer)) + answer]
+        with patch.object(securite.socket, "create_connection", return_value=connection):
+            self.assertEqual(securite.smb2_security_mode("10.50.0.20"), 0x3)
+        sent = connection.__enter__.return_value.sendall.call_args.args[0]
+        self.assertEqual(sent[4:8], b"\xfeSMB")
+        self.assertEqual(struct.unpack_from("<H", sent, 4 + 64)[0], 36)
 
     def test_ldap_password_file_is_private_and_removed(self):
         with patch.dict(os.environ, {"LAB_ADMIN_PASSWORD": "fake-ldap-secret"}):

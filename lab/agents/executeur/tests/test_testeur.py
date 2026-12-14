@@ -117,6 +117,17 @@ class TestE11(unittest.TestCase):
         self.assertEqual(testeur.dig_data("SOA", "DC02.PME.LAN. hostmaster.pme.lan. 990 900 600 86400 3600"),
                          "email=hostmaster.pme.lan, expire=86400, minttl=3600, ns=dc02.pme.lan, refresh=900, retry=600")
 
+    def test_soa_expects_the_queried_controller_as_primary(self):
+        zone = "pme.lan"
+        stored = "email=hostmaster.pme.lan, expire=86400, minttl=3600, ns=dc01.pme.lan, refresh=900, retry=600"
+        with mock.patch.object(testeur, "DNS_MINIMUM", {zone: 1}):
+            self.command.side_effect = [
+                result(stdout="pme.lan. 3600 IN SOA dc02.pme.lan. hostmaster.pme.lan. 22 900 600 86400 3600\n")]
+            self.assertTrue(testeur.resolve_dns(self.runner, zone, {("@", "SOA", stored)})[0])
+            self.command.side_effect = [
+                result(stdout="pme.lan. 3600 IN SOA dc02.pme.lan. hostmaster.pme.lan. 22 900 600 1 3600\n")]
+            self.assertFalse(testeur.resolve_dns(self.runner, zone, {("@", "SOA", stored)})[0])
+
     def test_dns_verifies_each_rdata_and_uses_absolute_owner(self):
         zone = "_msdcs.pme.lan"
         records = {("@", "NS", "dc01.pme.lan"), ("@", "NS", "dc02.pme.lan")}
