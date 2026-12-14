@@ -7,6 +7,7 @@ import socket
 import time
 from uuid import uuid4
 
+from common.dc01 import run_ps_in_memory
 import fichiers
 from montage import COMMON_SHARE, NAME as CLIENT, kdestroy, kinit, smb_probe
 from retour_arriere import E12_SNAPSHOT, VIRSH, VM, container_running, dc01_running, snapshot_present
@@ -84,8 +85,25 @@ def poll(probe, seconds, *, monotonic, sleep):
     return False, f"Délai de {seconds} s écoulé. Dernier état : {detail}"
 
 
+# Windows Server ignores the ACPI power button while nobody is logged on (ShutdownWithoutLogon = 0 by default,
+# seen in the lab): ask Windows itself over WinRM, as an administrator would, and keep ACPI as a fallback.
+WINDOWS_SHUTDOWN = 'shutdown.exe /s /t 5 /d p:4:1 /c "unforest E13 : arret d essai de DC01"; exit $LASTEXITCODE'
+
+
+def windows_shutdown(runner):
+    runner.log(f"$ WinRM DC01 (PowerShell en mémoire)\n{WINDOWS_SHUTDOWN}")
+    try:
+        stdout, stderr, status = run_ps_in_memory(WINDOWS_SHUTDOWN)
+    except (OSError, RuntimeError, ValueError) as error:
+        runner.log(f"WinRM indisponible : {error}")
+        return False
+    runner.output(status, stdout, stderr)
+    return status == 0
+
+
 def shutdown(runner, *, monotonic, sleep):
-    runner.run([*VIRSH, "shutdown", VM, "--mode", "acpi"], check=True, timeout=15)
+    if not windows_shutdown(runner):
+        runner.run([*VIRSH, "shutdown", VM, "--mode", "acpi"], check=True, timeout=15)
     ok, detail = poll(lambda remaining: dc01_off(runner, timeout=min(15, remaining)), 300,
                       monotonic=monotonic, sleep=sleep)
     if ok:

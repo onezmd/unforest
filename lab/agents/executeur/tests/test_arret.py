@@ -19,6 +19,8 @@ class E13Test(OfflineTest):
         self.enterContext(patch.object(arret, "DECISION", self.decision))
         self.command = self.enterContext(patch("runner.subprocess.run", side_effect=self.lab_command))
         self.socket = self.enterContext(patch("arret.socket.create_connection", side_effect=self.connect_winrm))
+        # By default WinRM is unavailable, so E13 falls back to the ACPI request handled by the fake virsh.
+        self.windows = self.enterContext(patch("arret.windows_shutdown", return_value=False))
         self.enterContext(patch("testeur.check_clocks", side_effect=AssertionError("DC01 clock probe")))
         self.clock = 0
         self.shutdown_at = None
@@ -270,6 +272,20 @@ class E13Test(OfflineTest):
                 self.assertFalse(self.runner.checks[-1]["ok"])
                 self.assertFalse(self.times("shutdown"))
                 self.assertFalse(self.times("user delete"))
+
+    def test_windows_shutdown_over_winrm_needs_no_acpi(self):
+        def accept(runner):
+            self.operations.append(("winrm shutdown", self.clock))
+            self.shutdown_at = self.clock
+            return True
+
+        self.windows.side_effect = accept
+        self.sign_off()
+        self.runbook(refaire=True)
+        self.assertTrue(all(check["ok"] for check in self.runner.checks))
+        self.assertEqual(self.times("winrm shutdown"), [0])
+        self.assertFalse(self.times("shutdown"))
+        self.assertTrue(self.offline)
 
     def test_happy_path_with_three_rounds_and_one_set_of_accounts(self):
         self.assertIs(executer.RUNBOOKS["E13"], arret.run_e13)
