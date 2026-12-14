@@ -3,3 +3,4 @@
 .media.*/
 .venv/
 /agents/inventaire/out/
+__pycache__/
