@@ -3,6 +3,7 @@
 from datetime import date, datetime, timezone
 import json
 from pathlib import Path
+import signal
 import socket
 import time
 from uuid import uuid4
@@ -12,16 +13,23 @@ import fichiers
 from montage import COMMON_SHARE, NAME as CLIENT, kdestroy, kinit, smb_probe
 from retour_arriere import E12_SNAPSHOT, VIRSH, VM, container_running, dc01_running, snapshot_present
 from runner import write_artifact
-from samba import DC01, DC02, PODMAN, dn_key, inbound_dc02, parse_drs_text, samba_tool
+from samba import DC01, DC02, PODMAN, dn_key, inbound_dc02, parse_drs_json, parse_drs_text, samba_tool
 from testeur import ALLOWED, DENIED, account_name, check_fsmo, check_visibility, cleanup_accounts
 from testeur import generate_password, parse_dig_answers, provision, temp_accounts
 
 DECISION = Path(__file__).resolve().parent / "decisions" / "go-E13.json"
 SIGN_OFF = "Feu vert signé pour E13"
 ROLLBACK = "Retour arrière : DC01 redémarré"
+DNS_INDEPENDENCE = "dc02 indépendant du DNS de DC01"
 POLL_INTERVAL = 5
 ROUND_INTERVAL = 300
 DOMAIN = fichiers.DOMAIN
+DOMAIN_NC = "DC=pme,DC=lan"
+CONFIG_NC = f"CN=Configuration,{DOMAIN_NC}"
+REPLICATION_CONTEXTS = (
+    DOMAIN_NC, CONFIG_NC, f"CN=Schema,{CONFIG_NC}",
+    f"DC=DomainDnsZones,{DOMAIN_NC}", f"DC=ForestDnsZones,{DOMAIN_NC}",
+)
 DNS_QUERIES = (
     (f"dc02.{DOMAIN}", "A", DC02),
     (f"fichiers.{DOMAIN}", "A", fichiers.IP),
@@ -67,6 +75,22 @@ def dc01_ready(runner, *, refaire):
         if refaire:
             detail += " Redémarrer DC01 avant de relancer avec --refaire."
     return ok, detail
+
+
+def dc02_dns_independent(runner):
+    command = [*PODMAN, "exec", "dc02"]
+    resolv = runner.run([*command, "cat", "/etc/resolv.conf"], check=True, timeout=15).stdout
+    forwarders = runner.run([*command, "testparm", "-s", "--parameter-name=dns forwarder"],
+                            check=True, timeout=15).stdout.split()
+    resolvers = [line.partition("#")[0].partition(";")[0].split() for line in resolv.splitlines()]
+    dependencies = []
+    if any(fields[:2] == ["nameserver", DC01] for fields in resolvers):
+        dependencies.append(f"/etc/resolv.conf (nameserver {DC01})")
+    if any(address.partition(":")[0] == DC01 for address in forwarders):
+        dependencies.append(f"smb.conf (dns forwarder = {DC01})")
+    if dependencies:
+        return False, "dc02 utilise le DNS de DC01 dans " + " et dans ".join(dependencies) + "."
+    return True, f"{DC01} est absent des directives nameserver et dns forwarder de dc02."
 
 
 def dc01_off(runner, *, timeout=15):
@@ -121,6 +145,49 @@ def winrm_ready(remaining):
         return False, f"WinRM ne répond pas sur {DC01}:5985."
 
 
+def force_dc01_replication(runner, contexts, *, timeout):
+    commands = []
+    for nc in contexts:
+        commands.extend((f"repadmin /replicate dc01 dc02 '{nc}' /force",
+                         f'Write-Output "E13|{nc}|$LASTEXITCODE"',
+                         "if ($LASTEXITCODE -ne 0) { $failed = 1 }"))
+    script = "\n".join(["$ErrorActionPreference = 'Continue'", "$failed = 0", *commands, "exit $failed"])
+    runner.log(f"$ WinRM DC01 (PowerShell en mémoire)\n{script}")
+
+    def deadline_reached(_signum, _frame):
+        raise RuntimeError(f"délai WinRM de {timeout:g} s dépassé")
+
+    # The WinRM helper can wait through LAB_WAIT_SECONDS independently of the E13 deadline.
+    previous_handler = signal.signal(signal.SIGALRM, deadline_reached)
+    try:
+        # Also interrupt cleanup calls if WinRM is still unresponsive after the deadline.
+        signal.setitimer(signal.ITIMER_REAL, timeout, 1)
+        stdout, stderr, status = run_ps_in_memory(script)
+    except (OSError, RuntimeError, ValueError) as error:
+        runner.log(f"WinRM indisponible : {error}")
+        return dict.fromkeys(contexts, "résultat indisponible"), str(error)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_handler)
+
+    runner.output(status, stdout, stderr)
+    if status == 0:
+        return dict.fromkeys(contexts, 0), ""
+    outcomes = dict.fromkeys(contexts, f"résultat indisponible (WinRM code {status})")
+    for line in stdout.decode("utf-8-sig", errors="replace").splitlines():
+        fields = line.strip().split("|")
+        if len(fields) == 3 and fields[0] == "E13" and fields[1] in outcomes:
+            try:
+                outcomes[fields[1]] = int(fields[2])
+            except ValueError:
+                continue
+    error = ""
+    if not any(isinstance(result, int) for result in outcomes.values()):
+        lines = stderr.decode("utf-8-sig", errors="replace").strip().splitlines()
+        error = f"code {status}" + (f" : {lines[0]}" if lines else "")
+    return outcomes, error
+
+
 def restart(runner, *, monotonic, sleep):
     result = runner.run([*VIRSH, "start", VM], timeout=30)
     if result.returncode and not dc01_running(runner)[0]:
@@ -129,17 +196,58 @@ def restart(runner, *, monotonic, sleep):
     if not ok:
         return False, winrm
 
+    pulls_dc02 = dict.fromkeys(REPLICATION_CONTEXTS, "non tentée")
+    pulls_dc01 = dict.fromkeys(REPLICATION_CONTEXTS, "non tentée")
+    inbound_ok, inbound_detail = False, "Aucun contrôle effectué."
+    winrm_error = ""
+
     def replication(remaining):
+        nonlocal inbound_ok, inbound_detail, winrm_error
+        deadline = monotonic() + remaining
+        pending = [nc for nc, status in pulls_dc02.items() if status != 0]
+        for index, nc in enumerate(pending):
+            # Share the remaining time between pending commands, WinRM and showrepl.
+            timeout = min(10, (deadline - monotonic()) / (len(pending) - index + 2))
+            if timeout <= 0:
+                break
+            try:
+                result = samba_tool(runner, "drs", "replicate", "dc02", f"dc01.{DOMAIN}", nc,
+                                    authenticated=True, check=False, timeout=timeout)
+                pulls_dc02[nc] = result.returncode
+            except (OSError, RuntimeError, ValueError) as error:
+                pulls_dc02[nc] = str(error)
+
+        pending = [nc for nc, status in pulls_dc01.items() if status != 0]
+        timeout = min(30, (deadline - monotonic()) / 2)
+        if pending and timeout > 0:
+            outcomes, error = force_dc01_replication(runner, pending, timeout=timeout)
+            pulls_dc01.update(outcomes)
+            if error:
+                winrm_error = error
+
+        timeout = min(10, (deadline - monotonic()) / 2)
+        if timeout <= 0:
+            return False, inbound_detail
         try:
             # inbound_dc02 can make two calls when the JSON form is unavailable.
-            return inbound_dc02(runner, timeout=min(10, remaining / 2))
+            inbound_ok, inbound_detail = inbound_dc02(runner, timeout=timeout)
         except (OSError, RuntimeError, ValueError) as error:
-            return False, str(error)
+            inbound_ok, inbound_detail = False, str(error)
+        forced = all(status == 0 for pulls in (pulls_dc02, pulls_dc01) for status in pulls.values())
+        return forced and inbound_ok, inbound_detail
 
-    ok, detail = poll(replication, 120, monotonic=monotonic, sleep=sleep)
-    if ok and not dc01_running(runner)[0]:
-        return False, "DC01 a répondu au redémarrage, mais n’est plus en cours d’exécution."
-    return ok, f"{winrm} Réplication entrante sur dc02 : {detail}"
+    _, detail = poll(replication, 120, monotonic=monotonic, sleep=sleep)
+    forced_details = []
+    for direction, pulls in (("DC01 → dc02", pulls_dc02), ("dc02 → DC01", pulls_dc01)):
+        results = " / ".join(f"{nc} (code {status})" if isinstance(status, int) else f"{nc} ({status})"
+                             for nc, status in pulls.items())
+        forced_details.append(f"{direction} : {results}")
+    if winrm_error:
+        forced_details.append(f"Dernière erreur WinRM : {winrm_error}")
+    detail = f"{winrm} Réplication forcée | {' | '.join(forced_details)} | Réplication entrante sur dc02 : {detail}"
+    if inbound_ok and not dc01_running(runner)[0]:
+        return False, f"{detail} | DC01 a répondu au redémarrage, mais n’est plus en cours d’exécution."
+    return inbound_ok, detail
 
 
 def check_dns(runner, owner, kind, expected, observations):
@@ -161,10 +269,22 @@ def check_ldap(runner):
 
 
 def observe_replication(runner, observations):
-    result = samba_tool(runner, "drs", "showrepl", check=False)
-    rows = parse_drs_text(result.stdout)
-    failed = {dn_key(nc) for nc, failures, success in rows if failures or not success}
-    detail = f"Réplication depuis DC01 : {len(failed)} partition(s) en échec sur {len(rows)} relevée(s)."
+    for options, parse in ((["--json"], parse_drs_json), ([], parse_drs_text)):
+        code = "inconnu"
+        stderr = []
+        try:
+            result = samba_tool(runner, "drs", "showrepl", *options, check=False)
+            code = result.returncode
+            stderr = result.stderr.strip().splitlines()
+            if code == 0:
+                rows = parse(result.stdout)
+                failed = {dn_key(nc) for nc, failures, success in rows if failures or not success}
+                detail = f"Réplication depuis DC01 : {len(failed)} partition(s) en échec sur {len(rows)} relevée(s)."
+                break
+            reason = "aucun message d’erreur"
+        except (OSError, RuntimeError, ValueError) as error:
+            reason = str(error).split("\n", 1)[0]
+        detail = f"Réplication : lecture impossible (code {code} : {stderr[0] if stderr else reason})"
     observations.append(detail)
     return True, detail
 
@@ -198,8 +318,7 @@ def passe(runner, number, accounts, observations):
         return False
     if not inspect("Confiance du compte machine fichiers", lambda: fichiers.trust(runner)):
         return False
-    if not inspect("État de la réplication (observation)", lambda: observe_replication(runner, observations)):
-        return False
+    inspect("État de la réplication (observation)", lambda: observe_replication(runner, observations))
     for index, (service, password) in enumerate(accounts):
         other = accounts[(index + 1) % len(accounts)][0]["partage"]
         if not check_department(runner, service, password, other, inspect):
@@ -284,6 +403,8 @@ def run_e13(runner, *, refaire, monotonic=time.monotonic, sleep=time.sleep):
     if not runner.inspect("Rôles FSMO sur dc02", lambda: check_fsmo(runner)):
         return False
     if not runner.inspect("Réplication entrante sur dc02", lambda: inbound_dc02(runner)):
+        return False
+    if not runner.inspect(DNS_INDEPENDENCE, lambda: dc02_dns_independent(runner)):
         return False
 
     services = [{"compte": account_name(share), "partage": share, "groupe": group}
