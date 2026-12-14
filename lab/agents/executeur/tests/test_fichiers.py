@@ -85,6 +85,27 @@ class FilesTests(unittest.TestCase):
         self.runner.run.return_value = result(stdout=ARP + f"Unicast reply from {fichiers.IP} [21:43:65:87:A9:CB]\n")
         self.assertFalse(fichiers.unique_ip(self.runner, container()[0])[0])
 
+    def test_arp_waits_for_a_container_that_has_just_started(self):
+        self.runner.run.side_effect = [result(status=1), result(status=1), result(stdout=ARP)]
+        pause = mock.Mock()
+        self.assertTrue(fichiers.unique_ip(self.runner, container()[0], pause=pause)[0])
+        self.assertEqual(self.runner.run.call_count, 3)
+        self.assertEqual(pause.call_count, 2)
+
+    def test_arp_gives_up_when_nothing_ever_answers(self):
+        self.runner.run.side_effect = None
+        self.runner.run.return_value = result(status=1)
+        pause = mock.Mock()
+        self.assertFalse(fichiers.unique_ip(self.runner, container()[0], attempts=3, pause=pause)[0])
+        self.assertEqual(self.runner.run.call_count, 3)
+
+    def test_dns_waits_for_the_restarted_container_network(self):
+        unreachable = result(status=9, stdout=";; communications error to 10.50.0.20#53: host unreachable\n")
+        self.runner.run.side_effect = [unreachable, result(stdout=f"{fichiers.IP}\n")]
+        pause = mock.Mock()
+        self.assertTrue(fichiers.dns_resolves(self.runner, pause=pause)[0])
+        self.assertEqual(pause.call_count, 1)
+
     def test_e6_refaire_leaves_a_foreign_container_alone(self):
         info = container()
         info[0]["Mounts"] = None
@@ -175,6 +196,9 @@ class FilesTests(unittest.TestCase):
         source = f"O:BAG:DA{ACL}"
         self.assertTrue(fichiers.same_dacl(source, f"O:DAG:SY{ACL}S:(AU;FA;FR;;;WD)"))
         self.assertFalse(fichiers.same_dacl(source, ACL.replace("D:P", "D:")))
+        # Seen in the lab: DC01 returns D:PAI, Samba returns D:P for the same root DACL.
+        self.assertTrue(fichiers.same_dacl(ACL.replace("D:P", "D:PAI"), ACL))
+        self.assertFalse(fichiers.same_dacl(ACL.replace("D:P", "D:PAI"), ACL.replace("D:P", "D:AI")))
         self.assertFalse(fichiers.same_dacl(source, ACL.replace("0x1301bf", "FA")))
 
     def test_e7_migrates_all_shares_and_checks_access(self):
@@ -236,9 +260,13 @@ class FilesTests(unittest.TestCase):
         put = [i for i, args in enumerate(commands) if any("mput *" in arg for arg in args)]
         save = next(i for i, args in enumerate(commands) if any(".avant-E7" in arg for arg in args))
         set_acl = [i for i, args in enumerate(commands) if any(arg.startswith("--set=D:P") for arg in args)]
-        self.assertEqual((len(get), len(put), len(set_acl)), (5, 5, 5))
+        self.assertEqual((len(get), len(put), len(set_acl)), (5, 5, 10))
+        # Each share: protect the root first, then propagate (smbcacls refuses to propagate from an inheriting root).
+        protect, propagate = set_acl[0::2], set_acl[1::2]
+        self.assertFalse(any("--propagate-inheritance" in commands[i] for i in protect))
+        self.assertTrue(all("--propagate-inheritance" in commands[i] for i in propagate))
         self.assertLess(max(get), save)
-        self.assertTrue(all(i < j for i, j in zip(set_acl, put)))
+        self.assertTrue(all(i < j for i, j in zip(propagate, put)))
         for i in get:
             self.assertTrue(any(arg.startswith(f"//{fichiers.DC01}/") for arg in commands[i]))
         for i in put:
