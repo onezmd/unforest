@@ -169,6 +169,12 @@ After E14, save the client's written approval in `lab/agents/executeur/decisions
 - E16 checks both directory locations and DNS again, verifies FSMO ownership and requires no failed inbound replication partners. It repeats E14 acceptance and security checks under `out/E16/`. Any remaining DNS reference fails E16. See `compte-rendu.md` for operations and failures.
 - **Manual rollback only.** Follow `retour-arriere.md` to stop dc02, restore the E15 domain archive into a new directory, keep the current directory aside, swap in the restore and restart dc02. `samba-tool domain backup restore` requires `--newservername` and Samba is expected to refuse a name that already exists in the archive (to verify), so this path recreates the controller under a new name. To get dc02 back exactly, prefer E12's exact `dc02-data.tar` with its `restaurer.sh --verifier`, then `restaurer.sh`. Only if DC01 must return, revert to `avant-retrait` and start it. Then run `lab/demarrer-labo.sh`. E16 never restarts DC01 or rolls back automatically.
 
+## E17 manager documentation
+
+- After E16, E17 reads `out/etat.json`, step results and hashes, the E10 GPO comparison, approvals in `decisions/`, available E14–E16 reports and the E12 and E15 backup listings. For legacy `admins.json` without a decision date, it labels the UTC file modification date.
+- Read-only probes check container images and states, DC01, FSMO ownership and lab firewall rules. E17 never restores data or starts DC01.
+- `out/E17/document-gerant.md` includes missing evidence even when checks fail. Claude can supply a short introduction from a redacted summary. A standard introduction is used on failure. Pandoc adds `document-gerant.html` when installed. Recover a previous document from history.
+
 ## Samba output formats used by the checks
 
 - `drs showrepl --json` reads the five `repsFrom` entries using `NC dn`, integer `consecutive failures` equal to zero and `last attempt message` equal to `was successful`. The text fallback reads the `INBOUND NEIGHBORS` section, with a naming context DN, a `site\DC01 via ...` line, `Last attempt @ ... was successful` and `0 consecutive failure(s).` for each healthy neighbor. E2 uses this text form after restarting DC02.
