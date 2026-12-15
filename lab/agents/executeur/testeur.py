@@ -1,4 +1,4 @@
-"""E11: verify domain health and department access with DC01 online."""
+"""E11 and E14: verify domain health and department access."""
 
 from collections import defaultdict
 from ipaddress import ip_address
@@ -17,7 +17,7 @@ from montage import load_mappings, setup_container, smb_probe
 from politiques import INVENTORY, SYSVOL
 from runner import write_artifact
 from samba import DC01, DC02, PODMAN, compare_dns, create_user, dns_data, dns_name, dns_zone_records
-from samba import inbound_dc02, samba_tool
+from samba import dn_key, inbound_dc02, parse_drs_json, parse_drs_text, samba_tool
 from securite import parse_listmembers
 
 LOGIN = re.compile(r"test-e11-[a-z][a-z0-9-]{0,10}")
@@ -53,18 +53,18 @@ def access_matrix(mappings):
     return {"version": 1, "partages": shares, "services": services}
 
 
-def write_matrix(runner, matrix):
+def write_matrix(runner, matrix, step="E11"):
     def row(values):
         return "| " + " | ".join(value.replace("|", r"\|") for value in values) + " |"
 
-    out = runner.out / "E11"
+    out = runner.out / step
     shares = matrix["partages"]
     table = [
-        "# Matrice des accès E11", "",
+        f"# Matrice des accès {step}", "",
         "Chaque cellule indique le résultat attendu / obtenu.", "",
         row(["Service", *shares]),
         row(["---"] * (len(shares) + 1)),
-    ] if shares else ["# Matrice des accès E11", "", "Matrice indisponible."]
+    ] if shares else [f"# Matrice des accès {step}", "", "Matrice indisponible."]
 
     for service in matrix["services"]:
         values = [f"{check['attendu']} / {check['obtenu'] or 'non testé'}" for check in service["acces"].values()]
@@ -241,7 +241,7 @@ def resolve_dns(runner, zone, records):
     return not missing and len(records) >= minimum, detail
 
 
-def check_dns(runner, zone):
+def check_dns(runner, zone, *, dc01_online=True):
     records = set()
 
     def read_dc02():
@@ -250,8 +250,10 @@ def check_dns(runner, zone):
 
     if runner.inspect(f"Inventaire DNS dc02 {zone}", read_dc02):
         runner.inspect(f"Résolution DNS depuis poste-test {zone}", lambda: resolve_dns(runner, zone, records))
-        runner.inspect(f"DNS DC01 = dc02 {zone}",
-                       lambda: compare_dns(dns_zone_records(runner, DC01, zone), records))
+        if dc01_online:
+            runner.inspect(f"DNS DC01 = dc02 {zone}",
+                           lambda: compare_dns(dns_zone_records(runner, DC01, zone), records))
+        return records
 
 
 def check_gpos(runner, inventory):
@@ -281,7 +283,34 @@ def check_trust(runner):
     return result.returncode == 0, f"wbinfo -t dans fichiers : code {result.returncode}."
 
 
+def observe_replication(runner, observations=None):
+    for options, parse in ((["--json"], parse_drs_json), ([], parse_drs_text)):
+        code = "inconnu"
+        stderr = []
+        try:
+            result = samba_tool(runner, "drs", "showrepl", *options, check=False)
+            code = result.returncode
+            stderr = result.stderr.strip().splitlines()
+            if code == 0:
+                rows = parse(result.stdout)
+                failed = {dn_key(nc) for nc, failures, success in rows if failures or not success}
+                detail = f"Réplication depuis DC01 : {len(failed)} partition(s) en échec sur {len(rows)} relevée(s)."
+                break
+            reason = "aucun message d’erreur"
+        except (OSError, RuntimeError, ValueError) as error:
+            reason = str(error).split("\n", 1)[0]
+        detail = f"Réplication : lecture impossible (code {code} : {stderr[0] if stderr else reason})"
+    if observations is not None:
+        observations.append(detail)
+    return True, detail
+
+
 def run_e11(runner, *, refaire):
+    run_acceptance(runner, refaire=refaire, step="E11", dc01_online=True)
+
+
+def run_acceptance(runner, *, refaire, step, dc01_online):
+    zones = {}
     attempted = []
     matrix = access_matrix([])
     try:
@@ -301,14 +330,18 @@ def run_e11(runner, *, refaire):
             return
 
         runner.inspect("Rôles FSMO sur dc02", lambda: check_fsmo(runner))
-        runner.inspect("Réplication entrante sur dc02", lambda: inbound_dc02(runner))
+        if dc01_online:
+            runner.inspect("Réplication entrante sur dc02", lambda: inbound_dc02(runner))
+        else:
+            runner.inspect("État de la réplication (observation)", lambda: observe_replication(runner))
         runner.inspect("GPO de l’inventaire et dossiers SYSVOL", lambda: check_gpos(runner, inventory))
         runner.inspect("Confiance du compte machine fichiers", lambda: check_trust(runner))
         if not runner.inspect("Conteneur poste-test", lambda: client_ready(runner)):
             return
-        runner.inspect("Écart d’horloge DC01 / dc02 / poste-test", lambda: check_clocks(runner))
+        if dc01_online:
+            runner.inspect("Écart d’horloge DC01 / dc02 / poste-test", lambda: check_clocks(runner))
         for zone in DNS_MINIMUM:
-            check_dns(runner, zone)
+            zones[zone] = check_dns(runner, zone, dc01_online=dc01_online)
 
         for service in matrix["services"]:
             password = generate_password()
@@ -321,4 +354,5 @@ def run_e11(runner, *, refaire):
             if attempted:
                 cleanup_accounts(runner, attempted)
         finally:
-            write_matrix(runner, matrix)
+            write_matrix(runner, matrix, step)
+    return zones

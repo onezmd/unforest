@@ -139,6 +139,15 @@ Before running E13, save the manager's approval in `lab/agents/executeur/decisio
 - A shutdown timeout or a failed check during the trial triggers `virsh start n9la-dc01`. E13 waits up to 600 seconds for WinRM on `10.50.0.10:5985`, then uses a 120-second window to force replication and check inbound replication on dc02. For each of the five naming contexts (domain, configuration, schema, DomainDnsZones and ForestDnsZones), dc02 pulls from DC01 with authenticated `samba-tool drs replicate`. DC01 pulls from dc02 with `repadmin /replicate /force` in one WinRM script per attempt. E13 retries unsuccessful requests in the same window and reports the outcome for each partition and direction, including WinRM errors. The inbound check on dc02 determines whether replication recovered. The trial reports failure even if recovery succeeds.
 - To restart DC01 after a successful trial, run `virsh -c qemu:///system start n9la-dc01` and then `lab/demarrer-labo.sh`. Check inbound replication on dc02 manually, since the startup script skips the DC01 checks when E13 is marked complete. If there is damage, the operator can verify the E12 backups using the matching `restaurer.sh --verifier` and run `restaurer.sh` manually to revert the `avant-arret` snapshot and restore the data from that backup.
 
+## E14 tests with DC01 off and final security review
+
+- Set `LAB_ADMIN_PASSWORD` and leave DC01 off. E14 checks the VM state, the three running containers and dc02's DNS independence before creating accounts.
+- E14 repeats E11's FSMO, GPO, SYSVOL, trust, client and full access checks. It resolves both DNS zones through dc02 (at least 37 and 21 records). It skips the DC01 clock and DNS comparisons. Replication status and DNS references to DC01 are observations. E16 handles DNS cleanup.
+- References to DC01 in active Samba, Kerberos, resolver, hosts or client mount files fail the review. The historical path in SYSVOL's `Drives.xml` is exempt. E14 checks E10's Samba parameters, required SMB signing and rejection of unsigned LDAP binds without changing settings.
+- E14 compares nft rules with the latest E12 backup, ignoring warning lines and packet and byte counts. Differences are observations. A missing or unreadable backup fails the check.
+- `out/E14/` contains `matrice-acces.json`, `matrice-acces.md`, `dependances-dc01.json`, `dependances-dc01.md` and `revue-securite.md`. Only changed rules produce `nft-differences.txt`.
+- E14 never restarts DC01, even on failure. The operator decides whether to roll back. Only if a user-facing service is broken, run `virsh -c qemu:///system start n9la-dc01` and then `lab/demarrer-labo.sh`.
+
 ## Samba output formats used by the checks
 
 - `drs showrepl --json` reads the five `repsFrom` entries using `NC dn`, integer `consecutive failures` equal to zero and `last attempt message` equal to `was successful`. The text fallback reads the `INBOUND NEIGHBORS` section, with a naming context DN, a `site\DC01 via ...` line, `Last attempt @ ... was successful` and `0 consecutive failure(s).` for each healthy neighbor. E2 uses this text form after restarting DC02.

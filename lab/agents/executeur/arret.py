@@ -13,9 +13,9 @@ import fichiers
 from montage import COMMON_SHARE, NAME as CLIENT, kdestroy, kinit, smb_probe
 from retour_arriere import E12_SNAPSHOT, VIRSH, VM, container_running, dc01_running, snapshot_present
 from runner import write_artifact
-from samba import DC01, DC02, PODMAN, dn_key, inbound_dc02, parse_drs_json, parse_drs_text, samba_tool
+from samba import DC01, DC02, PODMAN, inbound_dc02, samba_tool
 from testeur import ALLOWED, DENIED, account_name, check_fsmo, check_visibility, cleanup_accounts
-from testeur import generate_password, parse_dig_answers, provision, temp_accounts
+from testeur import generate_password, observe_replication, parse_dig_answers, provision, temp_accounts
 
 DECISION = Path(__file__).resolve().parent / "decisions" / "go-E13.json"
 SIGN_OFF = "Feu vert signé pour E13"
@@ -266,27 +266,6 @@ def check_dns(runner, owner, kind, expected, observations):
 def check_ldap(runner):
     result = samba_tool(runner, "user", "show", "julien.morel", check=False)
     return result.returncode == 0, f"Compte julien.morel sur dc02 | samba-tool user show : code {result.returncode}."
-
-
-def observe_replication(runner, observations):
-    for options, parse in ((["--json"], parse_drs_json), ([], parse_drs_text)):
-        code = "inconnu"
-        stderr = []
-        try:
-            result = samba_tool(runner, "drs", "showrepl", *options, check=False)
-            code = result.returncode
-            stderr = result.stderr.strip().splitlines()
-            if code == 0:
-                rows = parse(result.stdout)
-                failed = {dn_key(nc) for nc, failures, success in rows if failures or not success}
-                detail = f"Réplication depuis DC01 : {len(failed)} partition(s) en échec sur {len(rows)} relevée(s)."
-                break
-            reason = "aucun message d’erreur"
-        except (OSError, RuntimeError, ValueError) as error:
-            reason = str(error).split("\n", 1)[0]
-        detail = f"Réplication : lecture impossible (code {code} : {stderr[0] if stderr else reason})"
-    observations.append(detail)
-    return True, detail
 
 
 def check_department(runner, service, password, other, inspect):

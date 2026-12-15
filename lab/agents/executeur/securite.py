@@ -362,7 +362,7 @@ def configure_dc02(runner, out):
                       "Paramètres modifiés : " + ", ".join(changes) if changes else "Aucun paramètre à modifier.")
 
 
-SMB2_SIGNING_REQUIRED = 0x02
+SMB2_SIGNING_ENABLED_REQUIRED = 0x03
 
 
 def smb2_security_mode(ip, *, port=445, timeout=5):
@@ -395,7 +395,7 @@ def check_smb_signing(runner, *, kerberos=False, probe=smb2_security_mode):
         security = probe(DC02)
     except (OSError, ValueError) as error:
         return False, f"Signature requise : code {signed.returncode} | NEGOTIATE SMB2 : {error}"
-    required = bool(security & SMB2_SIGNING_REQUIRED)
+    required = security == SMB2_SIGNING_ENABLED_REQUIRED
     return signed.returncode == 0 and required, (
         f"Connexion signée : code {signed.returncode} | NEGOTIATE SMB2 SecurityMode = 0x{security:x}"
         f" | signature exigée par le serveur : {'oui' if required else 'non'}.")
@@ -524,6 +524,12 @@ def run_e10(runner, *, refaire):
     if not runner.password:
         raise ValueError("LAB_ADMIN_PASSWORD doit être défini.")
     configure_dc02(runner, out)
+    review_signing(runner)
+    runner.inspect("Politique de mots de passe du domaine", lambda: password_policy(runner))
+    runner.inspect("Réplication depuis DC01 après E10", lambda: inbound_dc02(runner))
+
+
+def review_signing(runner):
     after = parameter_values(runner)
     for name, (target, accepted) in PARAMETERS.items():
         expected = "ntlmv2-only ou disabled" if name == "ntlm auth" else target
@@ -531,5 +537,3 @@ def run_e10(runner, *, refaire):
     runner.inspect("Signature SMB exigée sur NETLOGON",
                    lambda: check_smb_signing(runner, kerberos=after["ntlm auth"] == "disabled"))
     runner.inspect("Liaison LDAP simple sans TLS refusée", lambda: check_ldap_signing(runner))
-    runner.inspect("Politique de mots de passe du domaine", lambda: password_policy(runner))
-    runner.inspect("Réplication depuis DC01 après E10", lambda: inbound_dc02(runner))
