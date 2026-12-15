@@ -38,10 +38,11 @@ DNS_QUERIES = (
 )
 
 
-def approval():
-    path = "decisions/go-E13.json"
+def approval(file=None, *, require_minutes=True):
+    file = DECISION if file is None else file
+    path = f"decisions/{file.name}"
     try:
-        data = json.loads(DECISION.read_text(encoding="utf-8"))
+        data = json.loads(file.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise ValueError(f"Fichier {path} absent. Le responsable doit donner son accord.") from None
     except (UnicodeError, json.JSONDecodeError):
@@ -49,7 +50,8 @@ def approval():
     if not isinstance(data, dict):
         raise ValueError(f"Fichier {path} invalide. Un objet JSON est attendu.")
     if data.get("decision") == "no-go":
-        raise ValueError(f"Le responsable a refusé l’arrêt dans {path}.")
+        action = "l’arrêt" if require_minutes else "le retrait"
+        raise ValueError(f"Le responsable a refusé {action} dans {path}.")
     if data.get("decision") != "go":
         raise ValueError(f"Le champ decision de {path} doit valoir exactement « go ».")
     approver = data.get("approuve_par")
@@ -62,6 +64,8 @@ def approval():
         valid_date = False
     if not valid_date:
         raise ValueError("Le champ date doit contenir une date valide au format AAAA-MM-JJ.")
+    if not require_minutes:
+        return approver.strip(), when, None
     minutes = data.get("periode_observation_minutes")
     if type(minutes) is not int or not 1 <= minutes <= 1440:
         raise ValueError("Le champ periode_observation_minutes doit être un entier de 1 à 1440.")
