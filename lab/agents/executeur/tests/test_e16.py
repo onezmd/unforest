@@ -17,6 +17,9 @@ class E16Test(unittest.TestCase):
         self.directory.mkdir()
         self.decision = self.out / retrait.DECISION.name
         self.enterContext(patch.object(retrait, "DECISION", self.decision))
+        self.enterContext(patch.object(retrait, "REPLICATION_WAIT", 0))
+        self.kcc = 0
+        self.repl_after_kcc = None
         self.decision.write_text('{"decision":"go","approuve_par":"Responsable","date":"2026-12-15"}')
         self.e15 = self.out / "E15/resultat.json"
         self.e15.parent.mkdir()
@@ -74,6 +77,11 @@ class E16Test(unittest.TestCase):
             elif not (self.keep and name == "alias") and self.records[zone][name][1] != "dc02.pme.lan":
                 del self.records[zone][name]
             return result()
+        if cmd[-2:] == ["drs", "kcc"]:
+            self.kcc += 1
+            if self.repl_after_kcc is not None:
+                self.repl = self.repl_after_kcc
+            return result()
         if "showrepl" in cmd:
             return result(stdout=self.repl)
         if "dig" in cmd and cmd[cmd.index("-q") + 1] == "_msdcs.pme.lan.":
@@ -122,7 +130,8 @@ class E16Test(unittest.TestCase):
     def test_success(self):
         with patch.object(testeur, "run_acceptance", wraps=testeur.run_acceptance) as acceptance:
             self.assertEqual(self.runbook(), [])
-            acceptance.assert_called_once_with(self.runner, refaire=False, step="E16", dc01_online=False)
+            acceptance.assert_called_once_with(self.runner, refaire=False, step="E16", dc01_online=False,
+                                               dc01_removed=True)
         self.assertEqual(self.demotes, [["sudo", "-n", "--preserve-env=PASSWD", "podman", "exec",
                                          "-e", "LC_ALL=C", "-e", "PASSWD", "dc02", "samba-tool", "domain",
                                          "demote", "--remove-other-dead-server=DC01", "-U", samba.ADMIN]])
@@ -163,6 +172,13 @@ class E16Test(unittest.TestCase):
     def test_partner_failure(self):
         self.repl = '{"repsFrom":[{"NC dn":"DC=pme,DC=lan","consecutive failures":1}]}'
         self.assertTrue(any("Réplication entrante" in c["nom"] for c in self.runbook()))
+
+    def test_links_to_dc01_cleared_by_kcc(self):
+        # Lab, 16/12: right after the demotion the five inbound links from DC01 still fail until the KCC runs.
+        self.repl = '{"repsFrom":[{"NC dn":"DC=pme,DC=lan","consecutive failures":3}]}'
+        self.repl_after_kcc = '{"repsFrom":[]}'
+        self.assertEqual(self.runbook(), [])
+        self.assertEqual(self.kcc, 1)
 
     def test_text_partner_failure(self):
         self.repl = r"""==== INBOUND NEIGHBORS ====
