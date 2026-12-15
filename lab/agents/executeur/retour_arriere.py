@@ -21,13 +21,13 @@ MIN_FREE = 4_000_000_000
 TAR_METADATA = ["--xattrs", "--xattrs-include=*", "--acls", "--selinux"]
 
 
-def free_space(runner):
-    result = runner.run(["df", "-B1", "--output=avail", str(LAB)], check=True, timeout=15)
+def free_space(runner, directory=LAB, minimum=MIN_FREE):
+    result = runner.run(["df", "-B1", "--output=avail", str(directory)], check=True, timeout=15)
     lines = result.stdout.split()
     if not lines or not re.fullmatch(r"\d+", lines[-1]):
         raise ValueError("Espace libre illisible dans la sortie de df.")
     available = int(lines[-1])
-    return available >= MIN_FREE, f"{available} octets libres (minimum {MIN_FREE})."
+    return available >= minimum, f"{available} octets libres (minimum {minimum})."
 
 
 def snapshots(runner):
@@ -90,12 +90,22 @@ def exact_backup(runner, path):
     return replicated
 
 
-def artifact(runner, path):
-    digest = runner.run(["sudo", "-n", "sha256sum", "--", str(path)], check=True, timeout=120).stdout
+def checksum(runner, path, *, timeout):
+    digest = runner.run(["sudo", "-n", "sha256sum", "--", str(path)], check=True, timeout=timeout).stdout
+    if not re.match(r"^[0-9a-f]{64}\s", digest):
+        raise ValueError(f"Empreinte illisible pour {path.name}.")
+    return digest[:64]
+
+
+def file_size(runner, path):
     size = runner.run(["sudo", "-n", "stat", "-c", "%s", "--", str(path)], check=True, timeout=15).stdout.strip()
-    if not re.match(r"^[0-9a-f]{64}\s", digest) or not re.fullmatch(r"\d+", size):
-        raise ValueError(f"Empreinte ou taille illisible pour {path.name}.")
-    info = {"chemin": str(path), "sha256": digest[:64], "octets": int(size)}
+    if not re.fullmatch(r"\d+", size):
+        raise ValueError(f"Taille illisible pour {path.name}.")
+    return int(size)
+
+
+def artifact(runner, path, *, timeout=120):
+    info = {"chemin": str(path), "sha256": checksum(runner, path, timeout=timeout), "octets": file_size(runner, path)}
     runner.artefacts.append(info)
     return info
 

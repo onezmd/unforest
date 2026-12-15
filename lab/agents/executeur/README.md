@@ -24,7 +24,7 @@ source ~/.config/n9la/labo.env
 - Administrative Samba authentication uses `LAB_ADMIN_PASSWORD` from the environment. E7 uses `LAB_USER_PASSWORD` for `PME\julien.morel`, and E8 uses it for the department test accounts. The executor supplies `PASSWD` through `sudo -n --preserve-env=PASSWD` and `podman exec -e PASSWD`. The Fedora sudo policy must allow preserving that variable for the authenticated commands.
 - `--rapport` uses the configured headless Claude CLI for a five-line French report. The checks determine the verdict independently. Report errors go to the step journal.
 
-The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of its artifacts. E14 through E17 are listed in `--etat` and require future runbooks.
+The executor serializes runs and uses atomic replacement for `out/etat.json` and each `resultat.json`. The state is `en cours` while a run is active and records `fait` or `echec` when it finishes. It writes one `out/<ID>/journal.txt` and `out/<ID>/resultat.json` per latest run and emits start, check and end events to `out/events.jsonl`. Each result records checks and the paths, sizes and SHA-256 digests of its artifacts. E16 and E17 are listed in `--etat` and require future runbooks.
 
 E2 writes `restaurer.sh` with mode `0700` and runs `bash -n` on it. During a recovery, invoke the matching script as root. The script validates both archive digests and the snapshot description, reverts DC01, stops DC02, moves its current bind-mount data aside, extracts the exact data archive and starts DC02. It prints post-restore checks for the operator.
 
@@ -147,6 +147,19 @@ Before running E13, save the manager's approval in `lab/agents/executeur/decisio
 - E14 compares nft rules with the latest E12 backup, ignoring warning lines and packet and byte counts. Differences are observations. A missing or unreadable backup fails the check.
 - `out/E14/` contains `matrice-acces.json`, `matrice-acces.md`, `dependances-dc01.json`, `dependances-dc01.md` and `revue-securite.md`. Only changed rules produce `nft-differences.txt`.
 - E14 never restarts DC01, even on failure. The operator decides whether to roll back. Only if a user-facing service is broken, run `virsh -c qemu:///system start n9la-dc01` and then `lab/demarrer-labo.sh`.
+
+## E15 snapshot before removing DC01
+
+After E14, save the client's written approval in `lab/agents/executeur/decisions/accord-retrait-E15.json` on the lab host.
+
+```json
+{"decision": "go", "approuve_par": "Operator name", "date": "2026-12-15"}
+```
+
+- A missing, invalid or refused approval stops E15 before any lab command. Set `LAB_ADMIN_PASSWORD`, leave DC01 off and keep dc02 running. E15 checks for one file-backed disk and enough space on `/srv/donnees` for its size plus 2 GB.
+- E15 reads back a fresh dc02 online backup, then creates the atomic cold snapshot `avant-retrait`. It reuses an existing snapshot only if its description starts with `unforest E15`. It checks DC01 is off before and after the sparse copy, compares both SHA-256 digests and checks the snapshot in the copy.
+- Each run saves the archive, disk image, VM and snapshot XML and `SHA256SUMS` in `/srv/donnees/unforest-conservation/E15-<UTC stamp>/` (root, mode 0700). From a shell with directory access, verify with `cd <dir> && sudo sha256sum -c SHA256SUMS`.
+- `out/E15/conservation.md` records approval, location, sizes and digests. DC01 stays off. E15 leaves the domain unchanged and keeps earlier backups.
 
 ## Samba output formats used by the checks
 

@@ -17,6 +17,7 @@ sys.path.insert(0, str(HERE.parent / "architecte"))
 import architecte
 from arret import run_e13
 from common import llm
+from conservation import run_e15
 from construction import run_e1
 from fichiers import run_e6, run_e7
 from montage import run_e8
@@ -33,7 +34,7 @@ OUT = HERE / "out"
 RUNBOOKS = {
     "E1": run_e1, "E2": run_e2, "E3": run_e3, "E4": run_e4, "E5": run_e5, "E6": run_e6, "E7": run_e7,
     "E8": run_e8, "E9": run_e9, "E10": run_e10, "E11": run_e11, "E12": run_e12, "E13": run_e13,
-    "E14": run_e14,
+    "E14": run_e14, "E15": run_e15,
 }
 
 
