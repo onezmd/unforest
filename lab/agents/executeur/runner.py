@@ -68,7 +68,7 @@ class Runner:
                 sanitized = sanitized[:2000] + "\n[… sortie tronquée …]\n" + sanitized[-2000:]
             self.log(f"{label}:\n{sanitized}")
 
-    def run(self, cmd, *, env_secret=False, user_secret=False, password=None, check=False, timeout):
+    def run(self, cmd, *, env_secret=False, user_secret=False, password=None, check=False, timeout, quiet=False):
         env = os.environ.copy()
         env.pop("LAB_ADMIN_PASSWORD", None)
         env.pop("LAB_USER_PASSWORD", None)
@@ -100,12 +100,12 @@ class Runner:
                 encoding="utf-8", errors="replace", check=False, timeout=timeout,
             )
         except subprocess.TimeoutExpired as error:
-            self.output("délai dépassé", error.stdout, error.stderr)
+            self.output("délai dépassé", None if quiet else error.stdout, None if quiet else error.stderr)
             raise RuntimeError(f"Délai dépassé ({timeout:g} s) pour {label}.") from None
         except (OSError, ValueError, KeyboardInterrupt) as error:
             self.output("indisponible", "", str(error))
             raise
-        self.output(result.returncode, result.stdout, result.stderr)
+        self.output(result.returncode, None if quiet else result.stdout, None if quiet else result.stderr)
         if check and result.returncode:
             raise RuntimeError(f"Code {result.returncode} pour {label}. Voir journal.txt.")
         return result
