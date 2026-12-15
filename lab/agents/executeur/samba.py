@@ -71,7 +71,7 @@ def parse_drs_json(stdout):
     return inbound
 
 
-def parse_drs_text(stdout):
+def parse_drs_text(stdout, *, all_partners=False):
     sections = re.split(r"(?m)^={3,}\s+(.+?)\s+={3,}[ \t]*$", stdout)
     try:
         inbound = sections[sections.index("INBOUND NEIGHBORS") + 1]
@@ -79,12 +79,14 @@ def parse_drs_text(stdout):
         raise ValueError("Section INBOUND NEIGHBORS introuvable.") from None
     blocks = re.split(r"(?mi)^[ \t]*(?=(?:DC|CN)=)", inbound)
     rows = []
+    if all_partners and blocks[0].strip():
+        raise ValueError("Section de réplication entrante illisible.")
     for block in blocks[1:]:
         nc, _, body = block.partition("\n")
         partner = re.search(r"(?mi)^\s*(\S+)\s+via\s+\S+", body)
         if not partner:
             raise ValueError(f"Partenaire de réplication illisible pour {nc.strip()}.")
-        if host_name(partner[1]) != "dc01":
+        if not all_partners and host_name(partner[1]) != "dc01":
             continue
         failures = re.search(r"(?mi)^\s*(\d+) consecutive failure\(s\)\.?\s*$", body)
         attempt = re.search(r"(?mi)^\s*Last attempt\s+@[^\n]+", body)
