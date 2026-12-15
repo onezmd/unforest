@@ -117,6 +117,14 @@ class TestE11(unittest.TestCase):
         self.assertEqual(testeur.dig_data("SOA", "DC02.PME.LAN. hostmaster.pme.lan. 990 900 600 86400 3600"),
                          "email=hostmaster.pme.lan, expire=86400, minttl=3600, ns=dc02.pme.lan, refresh=900, retry=600")
 
+    def test_dns_comparison_ignores_only_the_soa_primary(self):
+        soa = "email=hostmaster.pme.lan, expire=86400, minttl=3600, ns={}, refresh=900, retry=600"
+        dc01 = {("@", "SOA", soa.format("dc01.pme.lan")), ("@", "NS", "dc01.pme.lan")}
+        dc02 = {("@", "SOA", soa.format("dc02.pme.lan")), ("@", "NS", "dc01.pme.lan")}
+        self.assertTrue(testeur.compare_dns(dc01, dc02)[0])
+        changed = {("@", "SOA", soa.format("dc02.pme.lan").replace("86400", "1")), ("@", "NS", "dc01.pme.lan")}
+        self.assertFalse(testeur.compare_dns(dc01, changed)[0])
+
     def test_soa_expects_the_queried_controller_as_primary(self):
         zone = "pme.lan"
         stored = "email=hostmaster.pme.lan, expire=86400, minttl=3600, ns=dc01.pme.lan, refresh=900, retry=600"
