@@ -18,22 +18,27 @@ CONFIG = "/etc/samba/smb.conf /etc/krb5.conf /etc/resolv.conf /etc/hosts"
 CLIENT_CONFIG = " /etc/security/pam_mount.conf.xml /etc/auto.*"
 
 
-def save(runner, name, text):
-    write_artifact(runner, runner.out / "E14" / name, runner.redact(text).encode("utf-8"))
+def save(runner, step, name, text):
+    write_artifact(runner, runner.out / step / name, runner.redact(text).encode("utf-8"))
 
 
-def dependencies(runner, zones):
-    if not zones or not all(zones.get(zone) for zone in testeur.DNS_MINIMUM):
-        return False, "Inventaire DNS incomplet."
-    rows = [{"zone": zone, "nom": name, "type": kind, "valeur": value}
+def dc01_records(zones):
+    return [{"zone": zone, "nom": name, "type": kind, "valeur": value}
             for zone, records in zones.items() for name, kind, value in sorted(records)
             if "dc01" in (name + " " + value).casefold() or (kind == "A" and value == DC01)]
-    data = {"action": "à nettoyer en E16", "enregistrements": rows}
-    save(runner, "dependances-dc01.json", json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-    lines = [f"# {DNS_CHECK}", "", f"{len(rows)} enregistrement(s).", ""]
+
+
+def dependencies(runner, zones, step="E14"):
+    if not zones or not all(zones.get(zone) for zone in testeur.DNS_MINIMUM):
+        return False, "Inventaire DNS incomplet."
+    rows = dc01_records(zones)
+    title = DNS_CHECK if step == "E14" else "Enregistrements DNS citant DC01"
+    data = {"action": "à nettoyer en E16" if step == "E14" else "absence exigée", "enregistrements": rows}
+    save(runner, step, "dependances-dc01.json", json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    lines = [f"# {title}", "", f"{len(rows)} enregistrement(s).", ""]
     lines.extend("- `{zone} {nom} {type} {valeur}`".format(**row) for row in rows)
-    save(runner, "dependances-dc01.md", "\n".join(lines) + "\n")
-    return True, f"{len(rows)} enregistrement(s)."
+    save(runner, step, "dependances-dc01.md", "\n".join(lines) + "\n")
+    return step == "E14" or not rows, f"{len(rows)} enregistrement(s)."
 
 
 def configuration(runner, host):
@@ -59,7 +64,7 @@ def normalize(text):
             for line in text.splitlines() if not line.startswith("# Warning:")]
 
 
-def compare_nft(runner):
+def compare_nft(runner, step="E14"):
     def read(*args):
         return runner.run(["sudo", "-n", *args], check=True, timeout=30).stdout
 
@@ -71,18 +76,22 @@ def compare_nft(runner):
     live = normalize(read("nft", "list", "ruleset"))
     if live == saved:
         return True, "identiques"
-    diff = list(unified_diff(saved, live, "E12", "E14", lineterm=""))
-    save(runner, "nft-differences.txt", "\n".join(diff) + "\n")
+    diff = list(unified_diff(saved, live, "E12", step, lineterm=""))
+    save(runner, step, "nft-differences.txt", "\n".join(diff) + "\n")
     count = sum(line.startswith(("+", "-")) for line in diff[2:])
     return True, f"{count} ligne(s) ajoutée(s) ou supprimée(s)."
 
 
-def run_e14(runner, *, refaire):
-    runner.container_locale = "C"
-    out = runner.out / "E14"
+def clear_review(runner, step):
+    out = runner.out / step
     for name in ("nft-differences.txt", "revue-securite.md", "dependances-dc01.json", "dependances-dc01.md",
                  "matrice-acces.json", "matrice-acces.md"):
         (out / name).unlink(missing_ok=True)
+
+
+def run_e14(runner, *, refaire):
+    runner.container_locale = "C"
+    clear_review(runner, "E14")
     if not runner.password:
         runner.record("LAB_ADMIN_PASSWORD défini", False, "LAB_ADMIN_PASSWORD doit être défini.")
         return
@@ -95,24 +104,29 @@ def run_e14(runner, *, refaire):
     if not runner.inspect(arret.DNS_INDEPENDENCE, lambda: arret.dc02_dns_independent(runner)):
         return
 
+    review_offline(runner, refaire=refaire, step="E14")
+
+
+def review_offline(runner, *, refaire, step):
     start = len(runner.checks)
-    zones = testeur.run_acceptance(runner, refaire=refaire, step="E14", dc01_online=False)
+    zones = testeur.run_acceptance(runner, refaire=refaire, step=step, dc01_online=False)
     acceptance = runner.checks[start:]
     review = len(runner.checks)
-    runner.inspect(DNS_CHECK, lambda: dependencies(runner, zones))
+    name = DNS_CHECK if step == "E14" else "Aucun enregistrement DNS citant DC01"
+    runner.inspect(name, lambda: dependencies(runner, zones, step))
     for host in CONTAINERS:
         runner.inspect(f"Configuration de {host} sans DC01", lambda: configuration(runner, host))
     try:
         securite.review_signing(runner)
     except (OSError, RuntimeError, ValueError) as error:
         runner.record("Lecture des paramètres Samba", False, str(error))
-    runner.inspect("Règles nft = sauvegarde E12", lambda: compare_nft(runner))
+    runner.inspect("Règles nft = sauvegarde E12", lambda: compare_nft(runner, step))
 
     passed = sum(check["ok"] for check in acceptance)
-    lines = ["# Revue de sécurité E14", "", "DC01 est éteint.",
+    lines = [f"# Revue de sécurité {step}", "", "DC01 est éteint.",
              f"Contrôles E11 refaits sans DC01 : {passed}/{len(acceptance)} réussis.",
              "Exception historique admise : le chemin de Drives.xml dans SYSVOL.", ""]
     for check in runner.checks[review:]:
         status = "OK" if check["ok"] else "ÉCHEC"
         lines.append(f"- {status} — {check['nom']} : {check['detail']}")
-    save(runner, "revue-securite.md", "\n".join(lines) + "\n")
+    save(runner, step, "revue-securite.md", "\n".join(lines) + "\n")
