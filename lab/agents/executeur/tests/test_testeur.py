@@ -136,6 +136,18 @@ class TestE11(unittest.TestCase):
                 result(stdout="pme.lan. 3600 IN SOA dc02.pme.lan. hostmaster.pme.lan. 22 900 600 1 3600\n")]
             self.assertFalse(testeur.resolve_dns(self.runner, zone, {("@", "SOA", stored)})[0])
 
+    def test_dns_floor_without_dc01_after_e16(self):
+        # Lab, 16/12: after E16 the domain zone holds 20 records (37 - 18 citing DC01 + NS dc02).
+        self.assertEqual(testeur.DNS_MINIMUM_SANS_DC01, {"pme.lan": 19, "_msdcs.pme.lan": 11})
+        zone = "pme.lan"
+        records = {(f"h{i}", "A", f"10.50.0.{i}") for i in range(20)}
+        self.command.side_effect = lambda cmd, **_: result(
+            stdout=f"{cmd[cmd.index('-q') + 1]} 900 IN A 10.50.0.{cmd[cmd.index('-q') + 1][1:].split('.')[0]}\n")
+        self.assertFalse(testeur.resolve_dns(self.runner, zone, records)[0])
+        ok, detail = testeur.resolve_dns(self.runner, zone, records, minimum=testeur.DNS_MINIMUM_SANS_DC01[zone])
+        self.assertTrue(ok, detail)
+        self.assertIn("minimum du plan : 19", detail)
+
     def test_dns_verifies_each_rdata_and_uses_absolute_owner(self):
         zone = "_msdcs.pme.lan"
         records = {("@", "NS", "dc01.pme.lan"), ("@", "NS", "dc02.pme.lan")}

@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import re
+import time
 
 import arret
 import conservation
@@ -126,6 +127,31 @@ def replication(runner):
     return not failed, f"{len(rows)} lien(s) entrant(s), {len(failed)} en échec. " + ", ".join(failed)
 
 
+REPLICATION_WAIT = 120
+
+
+def replication_settled(runner, *, seconds=None):
+    # Right after the demotion dc02 still lists its inbound links from DC01 until the KCC recomputes the
+    # topology (seen on the lab on 16/12: 5 failing links at the end of E16, "[ALL GOOD]" moments later).
+    # Ask the KCC for it, then wait a little before calling it a failure.
+    ok, detail = replication(runner)
+    if ok:
+        return ok, detail
+    samba.samba_tool(runner, "drs", "kcc", check=False)
+    ok, detail = replication(runner)
+    wait = REPLICATION_WAIT if seconds is None else seconds
+    if ok or wait <= 0:
+        return ok, detail
+    last = [detail]
+
+    def probe(_remaining):
+        ok, last[0] = replication(runner)
+        return ok, last[0]
+
+    ok, _ = arret.poll(probe, wait, monotonic=time.monotonic, sleep=time.sleep)
+    return ok, last[0]
+
+
 def remove(runner, refaire):
     found = [present(runner, base, query) for _, base, query in SEARCHES]
     if any(found):
@@ -145,7 +171,8 @@ def remove(runner, refaire):
 
     runner.inspect("Nettoyage DNS", dns_clean)
     runner.inspect("Rôles FSMO après retrait", lambda: testeur.check_fsmo(runner))
-    runner.inspect("Réplication entrante sans échec", lambda: replication(runner))
+    runner.inspect("Réplication entrante sans échec",
+                   lambda: replication_settled(runner))
     revue.review_offline(runner, refaire=refaire, step="E16")
 
 

@@ -23,6 +23,9 @@ from securite import parse_listmembers
 LOGIN = re.compile(r"test-e11-[a-z][a-z0-9-]{0,10}")
 ALLOWED, DENIED = "réussite", "refus NT_STATUS_ACCESS_DENIED"
 DNS_MINIMUM = {DOMAIN: 37, f"_msdcs.{DOMAIN}": 21}
+# After E16: the same zones minus the records citing DC01 listed by E14 (18 in the domain zone, 10 in _msdcs).
+# E16 adds dc02 as apex NS where needed, so the live count is one higher than this floor.
+DNS_MINIMUM_SANS_DC01 = {DOMAIN: 37 - 18, f"_msdcs.{DOMAIN}": 21 - 10}
 CLOCK_LIMIT = 300
 DC01_DATE = "([DateTimeOffset]::UtcNow).ToUnixTimeSeconds()"
 
@@ -216,7 +219,7 @@ def parse_dig_answers(stdout, owner, kind):
     return answers
 
 
-def resolve_dns(runner, zone, records):
+def resolve_dns(runner, zone, records, *, minimum=None):
     queries = defaultdict(set)
     for name, kind, value in records:
         owner = f"{zone}." if name == "@" else f"{name}.{zone}."
@@ -234,22 +237,23 @@ def resolve_dns(runner, zone, records):
         resolved += len(expected & actual)
         if difference := expected - actual:
             missing.append(f"{owner} {kind} : {', '.join(sorted(difference))}")
-    minimum = DNS_MINIMUM[zone]
+    minimum = DNS_MINIMUM[zone] if minimum is None else minimum
     detail = f"{resolved}/{len(records)} enregistrement(s) retrouvé(s) via {DC02} | minimum du plan : {minimum}."
     if missing:
         detail += "\nManquants : " + " | ".join(missing)
     return not missing and len(records) >= minimum, detail
 
 
-def check_dns(runner, zone, *, dc01_online=True):
+def check_dns(runner, zone, *, dc01_online=True, dc01_removed=False):
     records = set()
 
     def read_dc02():
         records.update(dns_zone_records(runner, DC02, zone))
         return True, f"{len(records)} enregistrement(s) relevé(s) sur dc02."
 
+    minimum = (DNS_MINIMUM_SANS_DC01 if dc01_removed else DNS_MINIMUM)[zone]
     if runner.inspect(f"Inventaire DNS dc02 {zone}", read_dc02):
-        runner.inspect(f"Résolution DNS depuis poste-test {zone}", lambda: resolve_dns(runner, zone, records))
+        runner.inspect(f"Résolution DNS depuis poste-test {zone}", lambda: resolve_dns(runner, zone, records, minimum=minimum))
         if dc01_online:
             runner.inspect(f"DNS DC01 = dc02 {zone}",
                            lambda: compare_dns(dns_zone_records(runner, DC01, zone), records))
@@ -309,7 +313,7 @@ def run_e11(runner, *, refaire):
     run_acceptance(runner, refaire=refaire, step="E11", dc01_online=True)
 
 
-def run_acceptance(runner, *, refaire, step, dc01_online):
+def run_acceptance(runner, *, refaire, step, dc01_online, dc01_removed=False):
     zones = {}
     attempted = []
     matrix = access_matrix([])
@@ -341,7 +345,7 @@ def run_acceptance(runner, *, refaire, step, dc01_online):
         if dc01_online:
             runner.inspect("Écart d’horloge DC01 / dc02 / poste-test", lambda: check_clocks(runner))
         for zone in DNS_MINIMUM:
-            zones[zone] = check_dns(runner, zone, dc01_online=dc01_online)
+            zones[zone] = check_dns(runner, zone, dc01_online=dc01_online, dc01_removed=dc01_removed)
 
         for service in matrix["services"]:
             password = generate_password()

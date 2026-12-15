@@ -109,7 +109,8 @@ def run_e14(runner, *, refaire):
 
 def review_offline(runner, *, refaire, step):
     start = len(runner.checks)
-    zones = testeur.run_acceptance(runner, refaire=refaire, step=step, dc01_online=False)
+    zones = testeur.run_acceptance(runner, refaire=refaire, step=step, dc01_online=False,
+                                   dc01_removed=step == "E16")
     acceptance = runner.checks[start:]
     review = len(runner.checks)
     name = DNS_CHECK if step == "E14" else "Aucun enregistrement DNS citant DC01"
