@@ -107,10 +107,21 @@ def run_e14(runner, *, refaire):
     review_offline(runner, refaire=refaire, step="E14")
 
 
+def dc01_removed(runner):
+    # E14 can be replayed after E16 (rollback test on 16/12): DC01's DNS records are gone by then.
+    try:
+        state = json.loads((runner.out / "etat.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    steps = state.get("etapes", state) if isinstance(state, dict) else {}
+    entry = steps.get("E16")
+    return entry == "fait" or isinstance(entry, dict) and entry.get("etat") == "fait"
+
+
 def review_offline(runner, *, refaire, step):
     start = len(runner.checks)
     zones = testeur.run_acceptance(runner, refaire=refaire, step=step, dc01_online=False,
-                                   dc01_removed=step == "E16")
+                                   dc01_removed=step == "E16" or dc01_removed(runner))
     acceptance = runner.checks[start:]
     review = len(runner.checks)
     name = DNS_CHECK if step == "E14" else "Aucun enregistrement DNS citant DC01"

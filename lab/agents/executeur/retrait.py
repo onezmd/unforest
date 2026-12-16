@@ -11,6 +11,7 @@ import retour_arriere as backup
 import revue
 import samba
 import testeur
+from common import noms
 
 DECISION = arret.DECISION.with_name("accord-retrait-E16.json")
 SEARCHES = (
@@ -28,7 +29,7 @@ def preserved_files(runner):
         if not isinstance(item, dict) or not isinstance(item.get("chemin"), str):
             raise ValueError("Artefact E15 illisible.")
         path = Path(item["chemin"])
-        if path.name not in ("dc02-online.tar.bz2", "n9la-dc01.qcow2"):
+        if path.name not in ("dc02-online.tar.bz2", f"{noms.VM}.qcow2"):
             continue
         if (not path.is_relative_to(conservation.ROOT) or ".." in path.parts or path.name in files
                 or not re.fullmatch(r"[a-zA-Z0-9_./-]+", str(path))):
@@ -37,7 +38,7 @@ def preserved_files(runner):
     if len(files) != 2:
         raise ValueError("Archive ou image E15 manquante.")
     archive, meta = files["dc02-online.tar.bz2"]
-    image, disk = files["n9la-dc01.qcow2"]
+    image, disk = files[f"{noms.VM}.qcow2"]
     if backup.checksum(runner, archive, timeout=120) != meta.get("sha256"):
         raise ValueError("Empreinte SHA-256 de l’archive E15 incorrecte.")
     size = disk.get("octets")
@@ -57,14 +58,15 @@ Vérifier l’espace disponible et choisir deux répertoires neufs pour la resta
    `samba-tool domain backup restore --backup-file={archive} --targetdir=/srv/labo/dc02-restaure --newservername=<nom>`.
    À vérifier avant usage : `--newservername` est obligatoire et Samba refuse un nom déjà présent dans l’archive,
    donc cette restauration recrée un contrôleur sous un nouveau nom. Pour retrouver dc02 à l’identique, préférer
-   l’archive exacte `dc02-data.tar` de E12 avec son `restaurer.sh --verifier` puis `restaurer.sh` (état d’avant E13 ;
-   E13 et E14 n’ont créé puis supprimé que des comptes de test).
+   le point de retour pris juste avant E16 par `lab/avant-e16.sh` : `/srv/labo/sauvegardes/avant-E16-*/restaurer.sh
+   --verifier` puis `restaurer.sh` (essayé sur le labo le 16/12/2026). Le `restaurer.sh` de E12 rallume DC01 et
+   annule aussi E13.
 3. Vérifier la restauration et les volumes du conteneur. Conserver le répertoire actuel avec
    `sudo mv -T /srv/labo/dc02 /srv/labo/dc02-avant-restauration`, puis installer la restauration avec
    `sudo mv -T /srv/labo/dc02-restaure /srv/labo/dc02`.
 4. Redémarrer dc02 avec `sudo podman start dc02` et vérifier son fonctionnement.
-5. Uniquement si DC01 doit revenir, exécuter `virsh -c qemu:///system snapshot-revert n9la-dc01 avant-retrait`
-   puis `virsh start n9la-dc01` sur la même connexion système.
+5. Uniquement si DC01 doit revenir, exécuter `virsh -c qemu:///system snapshot-revert {noms.VM} avant-retrait`
+   puis `virsh start {noms.VM}` sur la même connexion système.
 6. Exécuter `lab/demarrer-labo.sh`.
 """)
 

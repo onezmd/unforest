@@ -113,9 +113,11 @@ def upload(protocol, shell, path, data):
     for offset in range(0, max(1, len(data)), CHUNK_SIZE):
         chunk = base64.b64encode(data[offset:offset + CHUNK_SIZE]).decode("ascii")
         mode = "Append" if offset else "CreateNew"
+        # A DC01 built before the rename only has C:\n9la: the first chunk creates the folder when it is missing.
+        folder = "" if offset else f"$null = New-Item -ItemType Directory -Force -Path (Split-Path -LiteralPath '{path}')\n"
         status = run_powershell(protocol, shell, f"""
 $ErrorActionPreference = 'Stop'
-$bytes = [Convert]::FromBase64String('{chunk}')
+{folder}$bytes = [Convert]::FromBase64String('{chunk}')
 $file = [IO.File]::Open('{path}', '{mode}')
 try {{ $file.Write($bytes, 0, $bytes.Length) }} finally {{ $file.Dispose() }}
 """)
@@ -134,7 +136,7 @@ if ((Get-FileHash -LiteralPath '{path}' -Algorithm SHA256).Hash -ne '{digest}') 
 
 
 def run_script(protocol, shell, data, parameter, stdin):
-    path = rf"C:\n9la\n9la-{uuid.uuid4()}.ps1"
+    path = rf"C:\unforest\unforest-{uuid.uuid4()}.ps1"
     try:
         upload(protocol, shell, path, data)
         return run_powershell(protocol, shell, f"""

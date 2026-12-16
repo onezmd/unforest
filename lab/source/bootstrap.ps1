@@ -1,8 +1,8 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$null = New-Item -ItemType Directory -Path C:\n9la -Force
-Start-Transcript -Path C:\n9la\bootstrap.log -Append | Out-Null
+$null = New-Item -ItemType Directory -Path C:\unforest -Force
+Start-Transcript -Path C:\unforest\bootstrap.log -Append | Out-Null
 try {
     $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
     Set-ItemProperty $winlogon AutoLogonCount 0 -Type DWord
@@ -23,10 +23,10 @@ try {
     Get-NetFirewallRule -Name 'WINRM-HTTP-In-TCP*' -ErrorAction SilentlyContinue | Disable-NetFirewallRule
     Set-Item WSMan:\localhost\Service\Auth\Basic $false -Force
     Set-Item WSMan:\localhost\Service\AllowUnencrypted $false -Force
-    Get-NetFirewallRule -Name 'n9la-WinRM', 'n9la-SSH', 'n9la-Ping' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    Get-NetFirewallRule -Name 'unforest-WinRM', 'unforest-SSH', 'unforest-Ping', 'n9la-WinRM', 'n9la-SSH', 'n9la-Ping' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     $rule = @{ Direction = 'Inbound'; Action = 'Allow'; Profile = 'Any'; LocalAddress = $ip; RemoteAddress = $hostIp }
-    New-NetFirewallRule @rule -Name n9la-WinRM -DisplayName 'n9la WinRM' -Protocol TCP -LocalPort 5985 | Out-Null
-    New-NetFirewallRule @rule -Name n9la-Ping -DisplayName 'n9la ICMP echo' -Protocol ICMPv4 -IcmpType 8 | Out-Null
+    New-NetFirewallRule @rule -Name unforest-WinRM -DisplayName 'unforest WinRM' -Protocol TCP -LocalPort 5985 | Out-Null
+    New-NetFirewallRule @rule -Name unforest-Ping -DisplayName 'unforest ICMP echo' -Protocol ICMPv4 -IcmpType 8 | Out-Null
 
     Write-Output 'DC01 bootstrap complete.'
 } finally {

@@ -13,6 +13,7 @@ from unittest.mock import patch
 import executer
 import retour_arriere as rollback
 from test_executeur import OfflineTest, REPL_TEXT, SECRET
+from common import noms
 
 
 IMAGE_ID = "b" * 64
@@ -50,7 +51,7 @@ class E12Test(OfflineTest):
                 self.assertTrue(self.snapshot)
                 self.snapshot = False
             elif action == "dumpxml":
-                output = "<domain><name>n9la-dc01</name></domain>\n"
+                output = f"<domain><name>{noms.VM}</name></domain>\n"
         elif args[:5] == [*rollback.PODMAN, "container", "inspect"]:
             output = json.dumps([{"State": {"Running": args[-1] != self.stopped_container}}])
         elif "backup" in args:
@@ -132,7 +133,7 @@ class E12Test(OfflineTest):
             [*rollback.PODMAN, "start", "fichiers"],
             ["sudo", "-n", "tar", "-tf", str(backup_dir / "fichiers-data.tar")],
             [*rollback.PODMAN, "exec", "fichiers", "wbinfo", "-t"],
-            [*rollback.PODMAN, "commit", "fichiers", f"localhost/n9la/samba-fichiers:e12-{stamp}"],
+            [*rollback.PODMAN, "commit", "fichiers", f"localhost/{noms.IMAGE_FICHIERS}:e12-{stamp}"],
             [*rollback.VIRSH, "dumpxml", rollback.VM],
             ["sudo", "-n", "nft", "list", "ruleset"],
             ["sudo", "-n", "bash", "-n", script],
@@ -220,7 +221,7 @@ class RestoreScriptTest(unittest.TestCase):
         script = root / "restaurer.sh"
         contents = rollback.restore_e12_script("test-stamp", description, archives)
         self.assertIn('if [[ "${1:-}" == --verifier ]]; then', contents)
-        self.assertIn("snapshot-revert n9la-dc01 avant-arret --running", contents)
+        self.assertIn(f"snapshot-revert {noms.VM} avant-arret --running", contents)
         self.assertIn("restore_data dc02 /srv/labo/dc02", contents)
         self.assertIn("restore_data fichiers /srv/labo/fichiers", contents)
         script.write_text(contents, encoding="utf-8")
@@ -228,7 +229,7 @@ class RestoreScriptTest(unittest.TestCase):
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
 
         virsh = root / "virsh"
-        virsh.write_text('#!/bin/bash\n[[ "$*" == "-c qemu:///system snapshot-dumpxml n9la-dc01 avant-arret" ]] || exit 99\n'
+        virsh.write_text(f'#!/bin/bash\n[[ "$*" == "-c qemu:///system snapshot-dumpxml {noms.VM} avant-arret" ]] || exit 99\n'
                          'printf \'<domainsnapshot><description>%s</description></domainsnapshot>\\n\' "$TEST_DESCRIPTION"\n')
         podman = root / "podman"
         podman.write_text("#!/bin/bash\nexit 99\n")

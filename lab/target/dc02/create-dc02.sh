@@ -3,7 +3,8 @@
 set -euo pipefail
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-name=dc02 ip=10.50.0.20 dc01=10.50.0.10 data=/srv/labo/dc02 image=n9la/samba-dc
+source "$here/../../noms.sh"
+name=dc02 ip=10.50.0.20 dc01=10.50.0.10 data=/srv/labo/dc02 image=$UNFOREST_PREFIX/samba-dc
 force=false
 case ${1:-} in '') ;; --force) force=true ;; *) fail 'Usage: create-dc02.sh [--force]' ;; esac
 : "${LAB_ADMIN_PASSWORD:?Set LAB_ADMIN_PASSWORD (PME\\administrator)}"
@@ -11,9 +12,9 @@ sudo -n true 2>/dev/null || fail 'Refresh your sudo credentials with sudo -v fir
 mountpoint -q /srv/labo || fail 'Mount the lab volume at /srv/labo first.'
 pod=(sudo -n podman)
 
-"${pod[@]}" network exists n9la-src ||
-    "${pod[@]}" network create -d bridge --interface-name virbr-n9la-src -o mode=unmanaged \
-        --subnet 10.50.0.0/24 --gateway 10.50.0.1 --disable-dns n9la-src >/dev/null
+"${pod[@]}" network exists "$LAB_NET" ||
+    "${pod[@]}" network create -d bridge --interface-name "$LAB_BRIDGE" -o mode=unmanaged \
+        --subnet 10.50.0.0/24 --gateway 10.50.0.1 --disable-dns "$LAB_NET" >/dev/null
 "${pod[@]}" build -q -t "$image" -f "$here/Containerfile" "$here" >/dev/null
 
 if "${pod[@]}" container exists "$name"; then
@@ -27,7 +28,7 @@ if "${pod[@]}" container exists "$name"; then
 fi
 sudo -n mkdir -p "$data/lib" "$data/etc"
 run=(run -d --name "$name" --hostname "$name" --privileged --init --restart unless-stopped
-     --network n9la-src --ip "$ip" --dns "$dc01" --dns-search pme.lan
+     --network "$LAB_NET" --ip "$ip" --dns "$dc01" --dns-search pme.lan
      -v "$data/lib:/var/lib/samba:Z" -v "$data/etc:/etc/samba:Z" "$image")
 "${pod[@]}" "${run[@]}" >/dev/null
 

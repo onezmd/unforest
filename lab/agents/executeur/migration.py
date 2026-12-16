@@ -7,6 +7,7 @@ import time
 from common.dc01 import run_ps_in_memory
 from construction import FSMO_ROLES, fsmo, inbound_dc01
 from samba import ADMIN, inbound_dc02, samba_tool
+from common import noms
 
 SNAPSHOT = "avant-fsmo"
 VIRSH = ["sudo", "-n", "virsh", "-c", "qemu:///system"]
@@ -45,7 +46,7 @@ def all_on(roles, dc):
 
 
 def snapshot_ready(runner):
-    names = runner.run([*VIRSH, "snapshot-list", "n9la-dc01", "--name"], check=True, timeout=30).stdout.split()
+    names = runner.run([*VIRSH, "snapshot-list", noms.VM, "--name"], check=True, timeout=30).stdout.split()
     return SNAPSHOT in names, f"Instantané {SNAPSHOT} {'présent' if SNAPSHOT in names else 'ABSENT'} ({', '.join(names)})"
 
 

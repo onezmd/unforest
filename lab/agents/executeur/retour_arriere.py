@@ -10,12 +10,13 @@ import time
 import fichiers
 from runner import write_artifact
 from samba import DC02, PODMAN, parse_drs_text, replication_status, samba_tool
+from common import noms
 
 LAB = Path("/srv/labo")
 BACKUPS = LAB / "sauvegardes"
-BACKUP_TMP = "/tmp/n9la-backup"
+BACKUP_TMP = "/tmp/unforest-backup"
 VIRSH = ["virsh", "-c", "qemu:///system"]
-VM, SNAPSHOT = "n9la-dc01", "avant-fsmo"
+VM, SNAPSHOT = noms.VM, "avant-fsmo"
 E12_SNAPSHOT = "avant-arret"
 MIN_FREE = 4_000_000_000
 TAR_METADATA = ["--xattrs", "--xattrs-include=*", "--acls", "--selinux"]

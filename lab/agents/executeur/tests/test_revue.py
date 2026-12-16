@@ -121,6 +121,20 @@ class E14Test(unittest.TestCase):
         for value in ("Drives.xml", "identiques", "SecurityMode = 0x3", "4 enregistrement(s)"):
             self.assertIn(value, report)
 
+    def test_replay_after_e16_uses_floor_without_dc01(self):
+        # 16/12: E14 replayed after E16 for the rollback test; DC01's DNS records no longer exist.
+        class Stop(Exception):
+            pass
+
+        for state, removed in (('{"E16": "fait"}', True), ('{"etapes": {"E16": {"etat": "fait"}}}', True),
+                               ('{"E16": "à faire"}', False), ("pas du json", False)):
+            (self.out / "etat.json").write_text(state)
+            self.assertIs(revue.dc01_removed(self.runner), removed, state)
+            with patch.object(revue.testeur, "run_acceptance", side_effect=Stop) as acceptance:
+                with self.assertRaises(Stop):
+                    revue.review_offline(self.runner, refaire=True, step="E14")
+            self.assertIs(acceptance.call_args.kwargs["dc01_removed"], removed, state)
+
     def test_config(self):
         self.config = "DC01.pme.lan"
         failure, = self.runbook()

@@ -10,6 +10,7 @@ import executer
 import arret
 from construction import FSMO_ROLES
 from test_executeur import OfflineTest, REPL_JSON, REPL_TEXT
+from common import noms
 
 
 NAMING_CONTEXTS = (
@@ -403,7 +404,7 @@ class E13Test(OfflineTest):
             self.assertIn("2 partition(s) en échec", row["observations"][0])
         report = (self.out / "compte-rendu-arret.md").read_text(encoding="utf-8")
         self.assertLessEqual(len(report.splitlines()), 10)
-        self.assertIn("virsh start n9la-dc01", report)
+        self.assertIn(f"virsh start {noms.VM}", report)
         self.assertEqual([item["chemin"].split("/")[-1] for item in self.runner.artefacts],
                          ["observation.json", "observation.md", "compte-rendu-arret.md"])
 

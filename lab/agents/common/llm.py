@@ -12,7 +12,7 @@ DEFAULT_MODEL = os.environ.get("N9LA_MODEL", "sonnet")
 def ask_claude(system, prompt, model=DEFAULT_MODEL, timeout=900):
     """Run `claude -p` with no tools, no user settings and our own system prompt; return (text, usage)."""
     if not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
-        raise RuntimeError("Set CLAUDE_CODE_OAUTH_TOKEN: source ~/.config/n9la/claude.env")
+        raise RuntimeError("Set CLAUDE_CODE_OAUTH_TOKEN: source ~/.config/<prefix>/claude.env (see common/noms.py)")
     command = ["claude", "-p", "--model", model, "--tools", "", "--setting-sources", "",
                "--no-session-persistence", "--output-format", "json", "--system-prompt", system]
     with tempfile.TemporaryDirectory() as empty:  # no project CLAUDE.md can leak in

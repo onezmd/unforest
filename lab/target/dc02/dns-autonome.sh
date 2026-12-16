@@ -5,15 +5,16 @@
 # The container is recreated identically (same image id, IP, hostname, mounts); its data stays on disk.
 # A rollback script is written next to the backup.
 set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../noms.sh"
 name=dc02 ip=10.50.0.20 dc01=10.50.0.10 forwarder=10.50.0.1 data=/srv/labo/dc02
 pod=(sudo -n podman)
 fail() { printf 'ÉCHEC %s\n' "$*" >&2; exit 1; }
 ok() { printf 'OK  %s\n' "$*"; }
 
-: "${LAB_ADMIN_PASSWORD:?Charger ~/.config/n9la/labo.env}"
+: "${LAB_ADMIN_PASSWORD:?Charger $LAB_CONFIG/labo.env}"
 [[ $("${pod[@]}" inspect -f '{{.State.Running}}' "$name") == true ]] || fail "$name n'est pas en service."
 image=$("${pod[@]}" inspect -f '{{.Image}}' "$name")
-mac=$("${pod[@]}" inspect -f '{{(index .NetworkSettings.Networks "n9la-src").MacAddress}}' "$name")
+mac=$("${pod[@]}" inspect -f '{{(index .NetworkSettings.Networks "'"$LAB_NET"'").MacAddress}}' "$name")
 [[ $(sudo -n grep -c '^[[:space:]]*dns forwarder[[:space:]]*=' "$data/etc/smb.conf") == 1 ]] ||
     fail "Une seule ligne « dns forwarder » est attendue dans smb.conf."
 
@@ -31,7 +32,7 @@ podman stop -t 30 $name
 cp -a -- smb.conf.avant $data/etc/smb.conf
 podman rm $name
 podman run -d --name $name --hostname $name --privileged --init --restart unless-stopped \\
-    --network n9la-src --ip $ip --mac-address $mac --dns $dc01 --dns-search pme.lan \\
+    --network $LAB_NET --ip $ip --mac-address $mac --dns $dc01 --dns-search pme.lan \\
     -v $data/lib:/var/lib/samba:Z -v $data/etc:/etc/samba:Z $image
 echo 'dc02 restauré : lancer lab/demarrer-labo.sh pour vérifier.'
 EOF
@@ -47,7 +48,7 @@ ok "Redirecteur DNS : $("${pod[@]}" exec "$name" testparm -s --parameter-name='d
 "${pod[@]}" stop -t 30 "$name" >/dev/null
 "${pod[@]}" rm "$name" >/dev/null
 "${pod[@]}" run -d --name "$name" --hostname "$name" --privileged --init --restart unless-stopped \
-    --network n9la-src --ip "$ip" --mac-address "$mac" --dns "$ip" --dns-search pme.lan \
+    --network "$LAB_NET" --ip "$ip" --mac-address "$mac" --dns "$ip" --dns-search pme.lan \
     -v "$data/lib:/var/lib/samba:Z" -v "$data/etc:/etc/samba:Z" "$image" >/dev/null
 ok "Conteneur recréé (même image $image, même IP et MAC $mac, DNS $ip)."
 

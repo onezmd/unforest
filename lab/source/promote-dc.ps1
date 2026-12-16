@@ -21,5 +21,5 @@ Install-ADDSForest -DomainName 'pme.lan' -DomainNetbiosName 'PME' -InstallDns `
     -NoRebootOnCompletion -Force
 
 # Leave time for WinRM to return the deployment result before the reboot.
-shutdown.exe /r /t 15 /c 'Finish n9la domain controller promotion'
+shutdown.exe /r /t 15 /c 'Finish unforest domain controller promotion'
 if ($LASTEXITCODE -ne 0) { throw 'Promotion completed but scheduling the reboot failed.' }

@@ -7,6 +7,7 @@ from unittest.mock import patch
 import executer
 import conservation as e15
 from test_executeur import OfflineTest, SECRET
+from common import noms
 
 SOURCE = "/srv/labo/other disk.qcow2"
 GO = {"decision": "go", "approuve_par": "Élodie Martin", "date": "2026-12-15"}
@@ -67,7 +68,7 @@ class E15Test(OfflineTest):
             output = "11000000000" if args[-1] == SOURCE else "42"
         elif args[2] == "sha256sum":
             name = Path(args[-1]).name
-            if args[-1] == SOURCE or name == "n9la-dc01.qcow2":
+            if args[-1] == SOURCE or name == f"{noms.VM}.qcow2":
                 self.assertEqual(kwargs["timeout"], 3600)
                 if self.matches:
                     name = "disk"
@@ -160,14 +161,14 @@ class E15Test(OfflineTest):
         self.assertRegex(directory.name, r"^E15-\d{8}T\d{6}\.\d+Z$")
         self.assertIn(["sudo", "-n", "mkdir", "-m", "700", "--", str(directory)], self.commands)
         create = next(cmd for cmd in self.commands if "snapshot-create-as" in cmd)
-        self.assertEqual(create[4:], ["n9la-dc01", "avant-retrait", self.description, "--atomic"])
+        self.assertEqual(create[4:], [f"{noms.VM}", "avant-retrait", self.description, "--atomic"])
         self.assertTrue(self.description.startswith("unforest E15"))
         index = self.commands.index(["sudo", "-n", "cp", "--sparse=always", "--", SOURCE,
-                                     str(directory / "n9la-dc01.qcow2")])
+                                     str(directory / f"{noms.VM}.qcow2")])
         self.assertLess(self.commands.index(create), index)
         for offset in (-1, 1):
             self.assertIn("domstate", self.commands[index + offset])
-        names = ["dc02-online.tar.bz2", "n9la-dc01.qcow2", "dc01.xml", "avant-retrait.xml"]
+        names = ["dc02-online.tar.bz2", f"{noms.VM}.qcow2", "dc01.xml", "avant-retrait.xml"]
         expected = "".join(f"{sha256(key.encode()).hexdigest()}  {name}\n"
                            for key, name in zip([names[0], "disk", *names[2:]], names))
         self.assertEqual(self.files[directory / "SHA256SUMS"], expected)

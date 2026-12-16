@@ -12,12 +12,13 @@ esac
 (( $# <= 1 )) || fail 'Usage: create-vm.sh [--force]'
 
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-vm=n9la-dc01
-net=n9la-src
+source "$src/../noms.sh"
+vm=$LAB_VM
+net=$LAB_NET
 storage=/srv/labo
 disk="$storage/$vm.qcow2"
-seed="$storage/n9la-seed.iso"
-media="$src/../n9la-seed.iso"
+seed="$storage/$UNFOREST_PREFIX-seed.iso"
+media="$src/../$UNFOREST_PREFIX-seed.iso"
 windows=${LAB_WINDOWS_ISO:-/srv/donnees/iso/SERVER_EVAL_x64FRE_en-us.iso}
 size=${LAB_DISK_GIB:-12}
 virsh=(virsh -c qemu:///system)
@@ -51,10 +52,10 @@ fi
 sudo -n true || fail 'Refresh your sudo credentials with sudo -v before running this script.'
 
 if ! "${virsh[@]}" net-info "$net" >/dev/null 2>&1; then
-    "${virsh[@]}" net-define /dev/stdin <<'XML'
+    "${virsh[@]}" net-define /dev/stdin <<XML
 <network>
-  <name>n9la-src</name>
-  <bridge name="virbr-n9la-src"/>
+  <name>$net</name>
+  <bridge name="$LAB_BRIDGE"/>
   <dns enable="no"/>
   <ip address="10.50.0.1" netmask="255.255.255.0"/>
 </network>

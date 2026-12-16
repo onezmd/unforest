@@ -10,7 +10,7 @@ from samba import ADMIN, PODMAN, inbound_dc02, samba_tool
 
 INVENTORY = Path(__file__).resolve().parents[1] / "inventaire" / "out" / "inventaire.json"
 SYSVOL = "/var/lib/samba/sysvol/pme.lan"
-STAGING = "/tmp/n9la-sysvol"
+STAGING = "/tmp/unforest-sysvol"
 # Fresh hashes of every policy file, read on DC01 itself (the inventory scan was partial).
 DC01_HASHES = r"""
 $root = 'C:\Windows\SYSVOL\domain\Policies'

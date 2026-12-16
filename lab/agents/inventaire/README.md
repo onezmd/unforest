@@ -6,8 +6,8 @@ The collector uses read operations in AD, DNS, Group Policy, SYSVOL and the loca
 
 ## Run on the lab host
 
-    cd ~/n9la/lab
-    source ~/.config/n9la/labo.env
+    cd unforest/lab
+    source ~/.config/unforest/labo.env
     .venv/bin/python agents/inventaire/inventaire.py
 
 The lab virtual environment provides pywinrm. Export LAB_ADMIN_PASSWORD in the environment file. LAB_WAIT_SECONDS uses the provisioning runner's timeout, with a default of 3600 seconds.
@@ -47,8 +47,8 @@ The second half reads `out/inventaire.json` and `out/findings.json` and asks Cla
 for the SME owner and a hand-off for the Architect agent.
 
 ```bash
-cd ~/n9la/lab
-source ~/.config/n9la/claude.env      # CLAUDE_CODE_OAUTH_TOKEN (claude setup-token), never committed
+cd unforest/lab
+source ~/.config/unforest/claude.env      # CLAUDE_CODE_OAUTH_TOKEN (claude setup-token), never committed
 python3 agents/inventaire/analyse.py  # N9LA_MODEL=sonnet by default
 ```
 
