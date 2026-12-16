@@ -1,0 +1,86 @@
+{
+  "trouvees": 13,
+  "cachees": 13,
+  "rappel": 1.0,
+  "detail": [
+    {
+      "faille": "F1",
+      "controle": "asrep",
+      "objet": "stagiaire.compta",
+      "trouvee": true
+    },
+    {
+      "faille": "F2",
+      "controle": "spn_privilegie",
+      "objet": "test.migration",
+      "trouvee": true
+    },
+    {
+      "faille": "F3",
+      "controle": "mdp_non_requis",
+      "objet": "c.lambert",
+      "trouvee": true
+    },
+    {
+      "faille": "F4",
+      "controle": "chiffrement_reversible",
+      "objet": "j.perrin",
+      "trouvee": true
+    },
+    {
+      "faille": "F5",
+      "controle": "mdp_sans_expiration_privilegie",
+      "objet": "l.faure",
+      "trouvee": true
+    },
+    {
+      "faille": "F6",
+      "controle": "delegation_non_contrainte",
+      "objet": "m.roux.admin",
+      "trouvee": true
+    },
+    {
+      "faille": "F7",
+      "controle": "gpp_cpassword",
+      "objet": "pme.lan/Policies/{31B2F340-016D-11D2-945F-00C04FB984F9}/MACHINE/Preferences/Groups/Groups.xml",
+      "trouvee": true
+    },
+    {
+      "faille": "F8",
+      "controle": "acl_groupe_privilegie",
+      "objet": "svc-imprimante",
+      "trouvee": true
+    },
+    {
+      "faille": "F9",
+      "controle": "politique_mdp",
+      "objet": "politique de mots de passe",
+      "trouvee": true
+    },
+    {
+      "faille": "F10",
+      "controle": "smb_conf_dc02",
+      "objet": "ntlm auth",
+      "trouvee": true
+    },
+    {
+      "faille": "F11",
+      "controle": "dns_maj_non_securisees",
+      "objet": "allow dns updates",
+      "trouvee": true
+    },
+    {
+      "faille": "F12",
+      "controle": "invite_actif",
+      "objet": "Guest",
+      "trouvee": true
+    },
+    {
+      "faille": "F13",
+      "controle": "partage_tout_le_monde",
+      "objet": "Commun",
+      "trouvee": true
+    }
+  ],
+  "en_trop": []
+}
