@@ -6,7 +6,7 @@ The agents take over a Windows domain the way a consultant would: they survey it
 
 ![The migration replayed in the showcase: employees, groups, policies and shares cross from the Microsoft forest to the Samba village, then DC01 is shut down and removed](docs/unforest.gif)
 
-*The real lab run, replayed by the showcase in `lab/vitrine` (sped up).*
+*The real lab run, replayed by the showcase in `lab/vitrine` (sped up). Try it: [onezmd.github.io/unforest](https://onezmd.github.io/unforest/).*
 
 ## How it works
 
