@@ -258,7 +258,7 @@
     for (const event of data.evenements) {
       const step = stepById.get(event.etape);
       if (step && terminalEvent[step.etat] === event.state && Number.isFinite(Date.parse(event.ts))) {
-        lastEvent.set(step.id, event.ts);
+        if (!lastEvent.has(step.id)) lastEvent.set(step.id, event.ts);  // first completion: reruns keep their place
       }
     }
     const timed = data.etapes.filter(step => lastEvent.has(step.id))

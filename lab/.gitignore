@@ -7,3 +7,5 @@
 __pycache__/
 /vitrine/donnees.js
 agents/executeur/decisions/
+/agents/auditeur/out/
+/target/failles/out/
