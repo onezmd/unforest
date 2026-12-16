@@ -140,6 +140,33 @@ class ExporterTests(unittest.TestCase):
         for private in ("detail", "/srv/", "sensitive check output", "Ancien contr", "sha256", "S-1-"):
             self.assertNotIn(private, raw)
 
+    def test_audit_keeps_only_control_ids_severities_and_counts(self):
+        with TemporaryDirectory() as work:
+            agents = Path(work) / "agents"
+            (agents / "auditeur/out").mkdir(parents=True)
+            (agents / "auditeur/out/constats.json").write_text(json.dumps({
+                "verdict": "complet", "genere_le": "2026-12-16T12:19:16+00:00", "controles": [{}] * 6,
+                "constats": [{"id": "smb_conf_dc02", "gravite": "haute", "objet": "ntlm auth",
+                              "constat": "x", "correctif": "/etc/samba/smb.conf"},
+                             {"id": "Bad Id", "gravite": "haute", "objet": "S-1-5-21-1-2-3-4"}]}), encoding="utf-8")
+            score = Path(work) / "target/failles/out/score.json"
+            score.parent.mkdir(parents=True)
+            score.write_text(json.dumps({"detail": [
+                {"faille": "F7", "controle": "gpp_cpassword", "objet": "pme.lan/Policies/x", "trouvee": True},
+                {"faille": "F8", "controle": "acl_groupe_privilegie", "objet": "c.lambert", "trouvee": False}],
+                "en_trop": ["spn · old"]}), encoding="utf-8")
+            audit = exporter.audit(agents)
+        self.assertEqual(audit["constats"], [{"controle": "smb_conf_dc02", "gravite": "haute"}])
+        self.assertEqual((audit["exercice"]["trouvees"], audit["exercice"]["cachees"], audit["exercice"]["en_trop"]),
+                         (1, 2, 1))
+        raw = json.dumps(audit)
+        for private in ("ntlm auth", "/etc/", "S-1-", "Policies", "c.lambert", "objet"):
+            self.assertNotIn(private, raw)
+
+    def test_no_audit_without_output(self):
+        with TemporaryDirectory() as work:
+            self.assertIsNone(exporter.audit(Path(work) / "agents"))
+
 
 if __name__ == "__main__":
     unittest.main()

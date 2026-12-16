@@ -300,8 +300,16 @@ def semer(lab, seed, count, *, make_rollback=rollback_point, key_reader=read_key
         if errors:
             lab.say("Annulation incomplète : " + " | ".join(errors) + f". Restaurer avec {point}/restaurer.sh")
         raise RuntimeError(str(error)) from None
-    key_writer({"cree_le": datetime.now(timezone.utc).isoformat(timespec="seconds"), "graine": seed,
-                "nombre": count, "point_de_retour": point, "failles": entries, "annulation": undo})
+    try:
+        key_writer({"cree_le": datetime.now(timezone.utc).isoformat(timespec="seconds"), "graine": seed,
+                    "nombre": count, "point_de_retour": point, "failles": entries, "annulation": undo})
+    except (OSError, subprocess.CalledProcessError) as error:
+        # Without a key nothing could undo the failles later: undo them now.
+        lab.say(f"Corrigé impossible à écrire ({error}). J'annule ce qui a été fait.")
+        errors = undo_all(lab, undo)
+        if errors:
+            lab.say("Annulation incomplète : " + " | ".join(errors) + f". Restaurer avec {point}/restaurer.sh")
+        raise RuntimeError("corrigé non écrit, failles annulées") from None
     lab.say(f"Fait. Le corrigé est rangé hors de portée de l'auditeur ({KEY}).")
     return entries
 

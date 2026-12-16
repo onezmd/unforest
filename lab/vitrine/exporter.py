@@ -36,6 +36,7 @@ PUBLIC_STATUS = re.compile(
     r"|Garde-fous : \d+ erreur\(s\), Claude corrige \(essai \d+\)"
     r"|Plan refusé par les garde-fous après \d+ essais"
     r"|Plan prêt : \d+ étapes, en attente de validation humaine"
+    r"|Audit de durcissement|Audit (?:complet|incomplet) : \d+ constat\(s\)"
 )
 CHECK_NAMES = {
     "Espace libre sur /srv/labo": "Espace libre sur le volume du labo",
@@ -241,7 +242,7 @@ def build_objects(inventory):
 def events(agents, steps):
     rows = []
     labels = {"start": "Démarrage", "done": "Terminé", "error": "Échec", "analysing": "Analyse", "collecting": "Collecte"}
-    for folder in ("inventaire", "architecte", "executeur"):
+    for folder in ("inventaire", "architecte", "executeur", "auditeur"):
         path = agents / folder / "out" / "events.jsonl"
         if not path.exists():
             continue
@@ -266,6 +267,28 @@ def events(agents, steps):
                 row["message"] = message
             rows.append(row)
     return sorted(rows, key=lambda row: row["ts"])
+
+
+GRAVITES = ("critique", "haute", "moyenne", "faible")
+CONTROL_ID = re.compile(r"[a-z][a-z0-9_]{1,39}")
+
+
+def audit(agents):
+    """Audit summary and hidden-failles score, reduced to control ids, severities and counts."""
+    result = read_json(agents / "auditeur" / "out" / "constats.json", {})
+    if result.get("verdict") not in ("complet", "incomplet"):
+        return None
+    constats = [{"controle": f["id"], "gravite": f["gravite"]} for f in result.get("constats", [])
+                if CONTROL_ID.fullmatch(str(f.get("id", ""))) and f.get("gravite") in GRAVITES]
+    summary = {"verdict": result["verdict"], "genere_le": public_text(result.get("genere_le")),
+               "controles": len(result.get("controles", [])), "constats": constats, "exercice": None}
+    score = read_json(agents.parent / "target" / "failles" / "out" / "score.json", {})
+    rows = [{"controle": row["controle"], "trouvee": row.get("trouvee") is True}
+            for row in score.get("detail", []) if CONTROL_ID.fullmatch(str(row.get("controle", "")))]
+    if rows:
+        summary["exercice"] = {"cachees": len(rows), "trouvees": sum(row["trouvee"] for row in rows),
+                               "en_trop": len(score.get("en_trop", [])), "detail": rows}
+    return summary
 
 
 def build(*, demo=False, done=(), agents=AGENTS):
@@ -307,6 +330,7 @@ def build(*, demo=False, done=(), agents=AGENTS):
         "objets": build_objects(inventory),
         "etapes": etapes,
         "evenements": [] if demo else events(agents, steps),
+        "audit": None if demo else audit(agents),
     }
 
 

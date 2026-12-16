@@ -66,6 +66,14 @@
     .range { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .73rem; margin-top: 5px; }
     input[type="range"] { min-width: 0; flex: 1; margin: 0; accent-color: var(--green); }
     .people { display: grid; gap: 13px; margin-top: 16px; }
+    .audit { margin-top: 16px; background: var(--surface); border: 1px solid var(--line); padding: 13px 15px; }
+    .audit-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    .audit-head p, .audit-note { color: var(--muted); font-size: .83rem; }
+    .audit-head .score { font-size: 1.6rem; font-weight: 700; letter-spacing: -.03em; color: var(--green); }
+    .failles { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 4px 14px;
+      list-style: none; margin: 10px 0 8px; padding: 0; font-size: .83rem; }
+    .failles li::before { content: "✓ "; color: var(--green); }
+    .failles li.missed::before { content: "✗ "; color: var(--red); }
     .roster { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: baseline; }
     .roster h2 { color: var(--muted); font-size: .81rem; font-weight: 600; }
     .roster ul { display: flex; flex-wrap: wrap; gap: 5px; list-style: none; margin: 0; padding: 0; }
@@ -147,6 +155,14 @@
         <div class="roster"><h2 id="agents-label">Agents</h2><ul id="agents" aria-labelledby="agents-label"></ul></div>
         <div class="roster"><h2 id="people-label">Habitants</h2><ul id="inhabitants" aria-labelledby="people-label"></ul></div>
       </section>
+      <section class="audit" id="audit" aria-labelledby="audit-title" hidden>
+        <div class="audit-head">
+          <div><h2 id="audit-title">Audit de durcissement</h2><p id="audit-meta"></p></div>
+          <p class="score" id="audit-score"></p>
+        </div>
+        <ul class="failles" id="audit-failles"></ul>
+        <p class="audit-note" id="audit-note"></p>
+      </section>
     </div>
   </main>
 
@@ -207,8 +223,20 @@
       { id: "testeur", nom: "Testeur", role: "Vérifie les usages du personnel avec DC01 allumé, puis éteint.",
         x: 380, y: 151, coat: "#74b9a7", shade: "#427a70", skin: "#e5ba95", hair: "#655141" },
       { id: "redacteur", nom: "Rédacteur", role: "Consigne l’état final et les procédures de reprise dans le dossier du village.",
-        x: 365, y: 42, coat: "#d29eab", shade: "#865c71", skin: "#bc805d", hair: "#423334" }
+        x: 365, y: 42, coat: "#d29eab", shade: "#865c71", skin: "#bc805d", hair: "#423334" },
+      { id: "auditeur", nom: "Auditeur", role: "Inspecte le village Samba en lecture seule et cherche les failles de configuration qu’on y a cachées.",
+        x: 462, y: 100, coat: "#8f9db0", shade: "#56606f", skin: "#c58f6c", hair: "#2f2a2c" }
     ];
+    const controlNames = {
+      asrep: "Pré-authentification Kerberos désactivée", spn_privilegie: "Compte privilégié avec un SPN",
+      spn: "Compte avec un SPN", mdp_non_requis: "Mot de passe vide autorisé",
+      chiffrement_reversible: "Mot de passe réversible", mdp_sans_expiration_privilegie: "Mot de passe admin sans expiration",
+      delegation_non_contrainte: "Délégation non contrainte", gpp_cpassword: "Mot de passe GPP dans SYSVOL",
+      acl_groupe_privilegie: "Droit caché sur Domain Admins", politique_mdp: "Politique de mots de passe faible",
+      smb_conf_dc02: "NTLMv1 ou signature SMB affaiblis", dns_maj_non_securisees: "Mises à jour DNS non sécurisées",
+      invite_actif: "Compte Invité actif", partage_tout_le_monde: "Partage ouvert à tout le monde",
+      compte_privilegie_inactif: "Compte admin inactif"
+    };
     const agentById = new Map(agents.map(agent => [agent.id, agent]));
     const coats = [
       ["#c18c64", "#785a47"], ["#90ad80", "#576f56"], ["#9a91bc", "#645d80"],
@@ -264,7 +292,7 @@
     const upstream = new Map();
     for (const event of data.evenements) {
       if (event.state === terminalEvent[stepById.get(event.etape)?.etat] && Number.isFinite(Date.parse(event.ts))) {
-        lastEvent.set(event.etape, event.ts);
+        if (!lastEvent.has(event.etape)) lastEvent.set(event.etape, event.ts);  // first completion: reruns keep their place
       }
       if (event.agent === "inventaire" || event.agent === "architecte") upstream.set(event.agent, event);
     }
@@ -589,6 +617,40 @@
       body.append(list);
     }
 
+    function appendAudit(body) {
+      const audit = data.audit;
+      if (!audit) {
+        body.append(node("p", "Pas encore d’audit exporté."));
+        return;
+      }
+      body.append(node("h3", `Dernier audit · ${audit.verdict}`),
+        node("p", `${audit.constats.length} constat(s).`));
+      if (audit.exercice) {
+        const e = audit.exercice;
+        body.append(node("h3", "Exercice des failles cachées"),
+          node("p", `${e.trouvees} sur ${e.cachees} trouvées à l’aveugle, ${e.en_trop} fausse(s) alerte(s).`));
+      }
+    }
+
+    function showAudit() {
+      const audit = data.audit;
+      if (!audit) return;
+      const e = audit.exercice;
+      $("audit-meta").textContent = `Auditeur · contrôles en lecture seule · dernier audit : `
+        + (audit.constats.length ? `${audit.constats.length} constat(s)` : "aucune faille");
+      if (e) {
+        $("audit-score").textContent = `${e.trouvees}/${e.cachees}`;
+        for (const row of e.detail) {
+          const li = node("li", controlNames[row.controle] || row.controle);
+          if (!row.trouvee) li.className = "missed";
+          $("audit-failles").append(li);
+        }
+        $("audit-note").textContent = `${e.cachees} failles cachées dans le domaine sur des comptes leurres, `
+          + `${e.trouvees} trouvées sans connaître le corrigé, ${e.en_trop} fausse(s) alerte(s). Le labo est ensuite remis à zéro.`;
+      }
+      $("audit").hidden = false;
+    }
+
     function renderPanel(item) {
       $("detail-name").textContent = item.nom;
       $("detail-kind").textContent = item.role ? "Agent" : types[item.type];
@@ -596,6 +658,10 @@
       body.replaceChildren();
       if (item.role) {
         body.append(node("p", item.role));
+        if (item.id === "auditeur") {
+          appendAudit(body);
+          return;
+        }
         const steps = timeline.filter(step => step.agent === item.id);
         if (!steps.length) {
           const event = upstream.get(item.id);
@@ -721,6 +787,7 @@
     document.addEventListener("visibilitychange", syncMotion);
     motion.addEventListener("change", syncMotion);
     $("demo").hidden = !data.demo;
+    showAudit();
     $("showcase").hidden = false;
     showStep();
     syncMotion();

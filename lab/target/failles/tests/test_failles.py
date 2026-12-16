@@ -82,6 +82,15 @@ class SowTests(unittest.TestCase):
         self.assertEqual([e["id_controle_attendu"] for e in entries],
                          [failles.CATALOG[f][0] for f, _ in failles.draw(9, 3)])
 
+    def test_key_write_failure_undoes_everything(self):
+        writer = MagicMock(side_effect=subprocess.CalledProcessError(1, ["sudo"]))
+        with patch.object(failles, "apply_faille", side_effect=lambda lab, f, l, undo: undo.append({"action": f}) or True), \
+                patch.object(failles, "undo_all", return_value=[]) as undo:
+            with self.assertRaises(RuntimeError):
+                failles.semer(self.lab(), 4, 3, make_rollback=lambda: "/srv/labo/sauvegardes/x",
+                              key_reader=lambda: None, key_writer=writer)
+        self.assertEqual(len(undo.call_args[0][1]), 3)
+
     def test_unverified_faille_is_an_error(self):
         with patch.object(failles, "apply_faille", return_value=False), \
                 patch.object(failles, "undo_all", return_value=[]) as undo:
