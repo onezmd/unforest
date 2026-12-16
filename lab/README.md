@@ -6,6 +6,10 @@ The Fedora 45 host runs `unforest-dc01` on `qemu:///system` with 2 vCPUs, 2560 M
 
 Host resources are named after a prefix, `unforest` by default: VM `unforest-dc01`, network `unforest-src` (bridge `virbr-unforest-src`), images `unforest/…`, configuration in `~/.config/unforest/`. A lab built under another prefix keeps it with a one-line `lab/.prefix` file (not versioned) or the `UNFOREST_PREFIX` variable; Bash scripts read `noms.sh`, Python reads `agents/common/noms.py`.
 
+## Start after boot
+
+`lab/installer-demarrage.sh` installs `unforest-labo.service`, which runs `demarrer-labo.sh` at boot as the operator (dc02, fichiers and poste-test; DC01 only while it is not retired). Undo: `sudo systemctl disable --now unforest-labo.service && sudo rm /etc/systemd/system/unforest-labo.service`.
+
 ## Prepare the host
 
 ```bash
