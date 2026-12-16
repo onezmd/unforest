@@ -4,6 +4,10 @@ A team of AI agents that moves a small organisation off Microsoft Active Directo
 
 The agents take over a Windows domain the way a consultant would: they survey it, write a migration plan for a human to approve, take snapshots, move identities, policies, files and permissions to Samba, harden the result, test it as real users, and document it. Every step can be rolled back.
 
+![The migration replayed in the showcase: employees, groups, policies and shares cross from the Microsoft forest to the Samba village, then DC01 is shut down and removed](docs/unforest.gif)
+
+*The real lab run, replayed by the showcase in `lab/vitrine` (sped up).*
+
 ## How it works
 
 | Agent | Job |
@@ -16,6 +20,7 @@ The agents take over a Windows domain the way a consultant would: they survey it
 | Security | Reviews privileged accounts and hardens Samba against the Windows defaults. |
 | Tester | Replays user tasks before and after the switch. |
 | Writer | Produces the technical file and the user guide. |
+| Auditor | Audits the result read-only against the ANSSI Active Directory control points and writes the report for the manager. |
 
 The LLM decides and writes. Every action goes through deterministic tools (`samba-tool`, `smbcacls`, `testparm`, `ldapsearch`, WinRM) and every step ends with deterministic checks: a step is done only when all its checks pass.
 
@@ -29,12 +34,21 @@ See [lab/README.md](lab/README.md) to build it.
 
 ## Status
 
-| Steps | State |
+All 17 steps of the approved plan ran on the lab, from the survey (E1) to the removal of the Windows DC (E16) and the manager's file (E17). Samba is now the only domain controller of `pme.lan`, every step ended with all its checks passing, and a reboot of the host brings the lab back on its own.
+
+| Steps | What they did on the lab |
 |---|---|
-| E1–E5: survey, backups, FSMO transfer, SYSVOL, domain policies | Run on the lab |
-| E6–E7: file server and shares with ACLs | Written, not yet run |
-| E9–E10: privileged accounts, Samba hardening | Written, not yet run |
-| E8, E11–E17: Linux drive mapping, tests, DC01 shutdown and removal, documentation | To do |
+| E1–E5 | Survey, backups, FSMO transfer to Samba, SYSVOL and domain policies |
+| E6–E8 | File server, shares with their ACLs, Linux drive mapping |
+| E9–E10 | Privileged accounts review, Samba hardening against the Windows defaults |
+| E11–E14 | User tests with DC01 on, rollback point, trial shutdown, tests without DC01 (69/69) |
+| E15–E17 | Archive, removal of DC01 from the domain, document for the manager |
+
+### Is the result secure?
+
+The auditor (`lab/agents/auditeur`) checks the migrated domain read-only: Kerberos pre-authentication, privileged SPNs, unconstrained delegation, hidden write rights on Domain Admins, GPP passwords in SYSVOL, password policy, NTLMv1 and SMB signing, DNS updates, open shares, and more. To measure it, `lab/target/failles` hides known misconfigurations on decoy accounts, keeps the answer key out of the auditor's reach, grades the blind audit, then undoes everything.
+
+On the lab: 0 findings on the migrated domain; 13 of 13 hidden failles found, with no false positive; back to 0 after the exercise. See the [sample report](lab/agents/auditeur/exemple/rapport-audit.md).
 
 Mail (Exchange / Microsoft 365) is out of scope for v1.
 
