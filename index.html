@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>unforest — le village</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #141615;
+      --surface: #1b1e1b;
+      --line: #373c35;
+      --ink: #eeece0;
+      --muted: #b4baad;
+      --green: #b8d296;
+      --amber: #ebc785;
+      --red: #eba397;
+      font: 15px/1.5 system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--bg); color: var(--ink); }
+    main { width: min(960px, calc(100% - 32px)); margin: 0 auto; padding: 32px 0 42px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(1.7rem, 4vw, 2.3rem); line-height: 1.12; letter-spacing: -.05em; }
+    h1 span { color: #d3ddc5; }
+    h2 { font-size: 1rem; line-height: 1.4; }
+    h3 { font-size: .88rem; }
+    a { color: var(--green); text-underline-offset: .22em; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:disabled { cursor: default; opacity: .5; }
+    :focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+    .top, .timeline-head, .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .top { align-items: end; margin-bottom: 16px; }
+    .technical { flex: none; font-size: .86rem; }
+    #counter { margin-top: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .notice { margin-bottom: 9px; color: #d9c9a6; font-size: .8rem; }
+    .scene { position: relative; }
+    .frame { background: #232e29; overflow: auto; overscroll-behavior-x: contain; }
+    canvas { display: block; width: 960px; height: 544px; image-rendering: pixelated; }
+    .frame:focus-visible { outline-offset: 2px; }
+    .map-nav { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; background: var(--surface); }
+    .rollback {
+      position: absolute; z-index: 1; top: 10px; left: 50%; transform: translateX(-50%);
+      pointer-events: none; padding: 4px 11px; border: 1px solid #e6a89b;
+      background: #492d2b; color: #fff0e4; font-weight: 680; white-space: nowrap;
+    }
+    .timeline { background: var(--surface); padding: 13px 15px 11px; border: 1px solid var(--line); border-top: 0; }
+    .timeline-head { align-items: center; min-height: 40px; margin-bottom: 10px; }
+    #step-meta { color: var(--muted); font-size: .79rem; }
+    .replay, .person, .close {
+      border: 1px solid var(--line); background: #262b24; border-radius: 4px; padding: 5px 10px;
+    }
+    .replay { flex: none; font-size: .83rem; }
+    .replay:hover, .person:hover, .close:hover { background: #343c2e; border-color: #69775e; }
+    .steps { display: grid; grid-template-columns: repeat(var(--step-count), minmax(0, 1fr)); gap: 3px; }
+    .step {
+      height: 30px; padding: 0; position: relative; border: 0; border-top: 3px solid #525b50;
+      background: #272c27; color: #c3cabe; font: .71rem ui-monospace, monospace;
+    }
+    .step[data-state="fait"] { border-color: #90ad72; background: #34432c; color: #e3f2d5; }
+    .step[data-state="en cours"], .step[data-state="non confirme"] { border-color: #c49a59; color: #f3dbac; }
+    .step[data-state="echec"] { border-color: #d18a7d; background: #47302b; color: #f5cbc2; }
+    .step:hover, .step[aria-current="step"] { box-shadow: inset 0 0 0 1px currentColor; }
+    .range { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .73rem; margin-top: 5px; }
+    input[type="range"] { min-width: 0; flex: 1; margin: 0; accent-color: var(--green); }
+    .people { display: grid; gap: 13px; margin-top: 16px; }
+    .audit { margin-top: 16px; background: var(--surface); border: 1px solid var(--line); padding: 13px 15px; }
+    .audit-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    .audit-head p, .audit-note { color: var(--muted); font-size: .83rem; }
+    .audit-head .score { font-size: 1.6rem; font-weight: 700; letter-spacing: -.03em; color: var(--green); }
+    .failles { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 4px 14px;
+      list-style: none; margin: 10px 0 8px; padding: 0; font-size: .83rem; }
+    .failles li::before { content: "✓ "; color: var(--green); }
+    .failles li.missed::before { content: "✗ "; color: var(--red); }
+    .roster { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: baseline; }
+    .roster h2 { color: var(--muted); font-size: .81rem; font-weight: 600; }
+    .roster ul { display: flex; flex-wrap: wrap; gap: 5px; list-style: none; margin: 0; padding: 0; }
+    .person { display: flex; align-items: center; gap: 6px; padding: 3px 7px; font-size: .77rem; }
+    .person[aria-expanded="true"] { border-color: var(--green); }
+    .swatch { width: 7px; height: 7px; background: var(--coat); flex: none; }
+    .panel {
+      position: absolute; z-index: 2; top: 8px; right: 8px; width: min(340px, calc(100% - 16px));
+      max-height: calc(100% - 16px); overflow: auto; padding: 15px;
+      border: 1px solid #626b5b; border-radius: 4px; background: var(--bg);
+    }
+    .panel-head { align-items: start; margin-bottom: 10px; }
+    .panel h2 { font-size: 1.16rem; overflow-wrap: anywhere; }
+    .panel h3 { margin-top: 10px; }
+    .panel p, .panel dl, .panel li { font-size: .83rem; overflow-wrap: anywhere; }
+    #detail-kind, .panel dt { color: var(--muted); }
+    .panel dl { display: grid; grid-template-columns: minmax(95px, 2fr) 3fr; gap: 3px 8px; }
+    .panel dd { margin: 0; }
+    .panel ul { margin: 3px 0 0; padding-left: 17px; }
+    .check-ok { color: var(--green); }
+    .check-failed { color: var(--red); }
+    .close { font-size: 1.2rem; line-height: 1; padding: 4px 8px; }
+    @media (max-width: 991px) {
+      main { max-width: 480px; }
+      canvas { width: 480px; height: 272px; }
+    }
+    @media (max-width: 515px) {
+      main { width: calc(100% - 20px); padding-top: 20px; }
+      .top { flex-wrap: wrap; gap: 5px 12px; margin-bottom: 12px; }
+      .steps { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+      .roster { grid-template-columns: 1fr; gap: 4px; }
+      .timeline { padding-inline: 9px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="top">
+      <div>
+        <h1>unforest <span>— le village</span></h1>
+        <p id="counter"></p>
+      </div>
+      <a class="technical" href="traversee.html">Vue technique →</a>
+    </header>
+    <p id="demo" class="notice" hidden>Démonstration : jeu de test, état saisi à la main</p>
+    <p id="empty" hidden>Aucun relevé. Générer <code>donnees.js</code> avec <code>exporter.py</code>.</p>
+    <div id="showcase" hidden>
+      <section class="scene" aria-label="Le village">
+        <div class="map-nav" id="map-nav" hidden>
+          <button type="button" class="person" id="west" aria-controls="frame">← Forêt</button>
+          <button type="button" class="person" id="east" aria-controls="frame">Village →</button>
+        </div>
+        <div class="frame" id="frame">
+          <canvas id="village" width="480" height="272" tabindex="-1" role="img"
+            aria-label="Village en pixel art. Un pont relie la forêt Microsoft et DC01 au village Samba. Les personnages sont aussi accessibles dans les listes sous la chronologie."></canvas>
+        </div>
+        <p id="rollback" class="rollback" role="status" hidden>Retour arrière</p>
+        <aside class="panel" id="panel" aria-labelledby="detail-name" hidden>
+          <div class="panel-head">
+            <div><p id="detail-kind"></p><h2 id="detail-name"></h2></div>
+            <button type="button" class="close" id="close" aria-label="Fermer la fiche">×</button>
+          </div>
+          <div id="detail-body"></div>
+        </aside>
+      </section>
+      <section class="timeline" aria-label="Chronologie de la migration">
+        <div class="timeline-head">
+          <div><h2 id="step-title"></h2><p id="step-meta"></p></div>
+          <button type="button" class="replay" id="replay">Rejouer</button>
+        </div>
+        <div id="steps" class="steps" role="group" aria-label="Étapes du plan"></div>
+        <div class="range">
+          <span aria-hidden="true">Départ</span>
+          <input type="range" id="cursor" min="0" value="0" aria-label="Position dans la chronologie">
+          <span aria-hidden="true">Fin du plan</span>
+        </div>
+      </section>
+      <section class="people" aria-label="Personnages du village">
+        <div class="roster"><h2 id="agents-label">Agents</h2><ul id="agents" aria-labelledby="agents-label"></ul></div>
+        <div class="roster"><h2 id="people-label">Habitants</h2><ul id="inhabitants" aria-labelledby="people-label"></ul></div>
+      </section>
+      <section class="audit" id="audit" aria-labelledby="audit-title" hidden>
+        <div class="audit-head">
+          <div><h2 id="audit-title">Audit de durcissement</h2><p id="audit-meta"></p></div>
+          <p class="score" id="audit-score"></p>
+        </div>
+        <ul class="failles" id="audit-failles"></ul>
+        <p class="audit-note" id="audit-note"></p>
+      </section>
+    </div>
+  </main>
+
+  <script src="donnees.js"></script>
+  <script src="village-art.js"></script>
+  <script>
+  (() => {
+    const $ = id => document.getElementById(id);
+    const data = window.UNFOREST;
+    if (!data) {
+      $("empty").hidden = false;
+      return;
+    }
+    const canvas = $("village");
+    const art = window.villageArt(canvas);
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const labels = {
+      "a faire": "À faire", fait: "Fait", "en cours": "En cours", echec: "Échec",
+      "non confirme": "Contrôles non confirmés"
+    };
+    const types = {
+      utilisateur: "Habitant", groupe: "Groupe", fsmo: "Rôle FSMO", gpo: "GPO",
+      politique: "Politique du domaine", partage: "Partage", lecteur: "Lecteur réseau"
+    };
+    const fields = {
+      sam: "Identifiant", displayName: "Nom affiché", title: "Fonction", department: "Service",
+      enabled: "Compte actif", adminCount: "adminCount", ou: "Unité d’organisation", groupes: "Groupes",
+      nom: "Nom", detenteurSource: "Titulaire dans l’inventaire", reglages: "Réglages",
+      fileCount: "Fichiers recensés", groupesAcl: "Groupes et ACL", partage: "Partage",
+      minPasswordLength: "Longueur minimale", complexityEnabled: "Complexité",
+      passwordHistoryCount: "Taille de l’historique", minPasswordAge: "Âge minimal", maxPasswordAge: "Âge maximal",
+      lockoutThreshold: "Seuil de verrouillage", lockoutDuration: "Durée du verrouillage",
+      lockoutObservationWindow: "Fenêtre d’observation", maxticketage: "Durée du ticket", maxrenewage: "Renouvellement",
+      maxserviceage: "Durée du ticket de service", maxclockskew: "Décalage d’horloge",
+      ticketvalidateclient: "Validation du client"
+    };
+    const shortTitles = {
+      E1: "État des lieux", E2: "Sauvegarde avant transfert", E3: "Transfert des rôles FSMO",
+      E4: "Copie des GPO", E5: "Politiques du domaine", E6: "Construction de fichiers",
+      E7: "Copie des partages", E8: "Préparation des lecteurs", E9: "Revue des privilèges",
+      E10: "Protections Samba", E11: "Tests avec DC01", E12: "Sauvegarde avant arrêt",
+      E13: "Arrêt d’essai de DC01", E14: "Tests sans DC01", E15: "Sauvegarde avant retrait",
+      E16: "Retrait de DC01", E17: "Documentation de la reprise"
+    };
+    const agents = [
+      { id: "inventaire", nom: "Inventaire", role: "Recense les comptes, les stratégies et les partages dans la forêt Microsoft.",
+        x: 52, y: 120, coat: "#83a96e", shade: "#4b6a51", skin: "#e7b88e", hair: "#4b3432" },
+      { id: "architecte", nom: "Architecte", role: "Dessine la cible Samba et prépare le plan de migration.",
+        x: 77, y: 58, coat: "#a18ab7", shade: "#605377", skin: "#b47d61", hair: "#3d3740" },
+      { id: "retour-arriere", nom: "Retour arrière", role: "Prend les instantanés et prépare la restauration avant les étapes à risque.",
+        x: 174, y: 115, coat: "#ce8879", shade: "#7f504b", skin: "#d59e78", hair: "#594132" },
+      { id: "construction", nom: "Construction", role: "Prépare les services du village Samba et les joint au domaine.",
+        x: 369, y: 89, coat: "#e0b56d", shade: "#906941", skin: "#bf8864", hair: "#493333" },
+      { id: "migrateur", nom: "Migrateur", role: "Transporte les rôles, les stratégies et les données de DC01 vers Samba.",
+        x: 191, y: 153, coat: "#7aa7bb", shade: "#496479", skin: "#d6a177", hair: "#443932" },
+      { id: "securite", nom: "Sécurité", role: "Vérifie les comptes à privilèges et les protections du village.",
+        x: 277, y: 123, coat: "#bb7d5b", shade: "#784e43", skin: "#a9785c", hair: "#332d36" },
+      { id: "testeur", nom: "Testeur", role: "Vérifie les usages du personnel avec DC01 allumé, puis éteint.",
+        x: 380, y: 151, coat: "#74b9a7", shade: "#427a70", skin: "#e5ba95", hair: "#655141" },
+      { id: "redacteur", nom: "Rédacteur", role: "Consigne l’état final et les procédures de reprise dans le dossier du village.",
+        x: 365, y: 42, coat: "#d29eab", shade: "#865c71", skin: "#bc805d", hair: "#423334" },
+      { id: "auditeur", nom: "Auditeur", role: "Inspecte le village Samba en lecture seule et cherche les failles de configuration qu’on y a cachées.",
+        x: 462, y: 100, coat: "#8f9db0", shade: "#56606f", skin: "#c58f6c", hair: "#2f2a2c" }
+    ];
+    const controlNames = {
+      asrep: "Pré-authentification Kerberos désactivée", spn_privilegie: "Compte privilégié avec un SPN",
+      spn: "Compte avec un SPN", mdp_non_requis: "Mot de passe vide autorisé",
+      chiffrement_reversible: "Mot de passe réversible", mdp_sans_expiration_privilegie: "Mot de passe admin sans expiration",
+      delegation_non_contrainte: "Délégation non contrainte", gpp_cpassword: "Mot de passe GPP dans SYSVOL",
+      acl_groupe_privilegie: "Droit caché sur Domain Admins", politique_mdp: "Politique de mots de passe faible",
+      smb_conf_dc02: "NTLMv1 ou signature SMB affaiblis", dns_maj_non_securisees: "Mises à jour DNS non sécurisées",
+      invite_actif: "Compte Invité actif", partage_tout_le_monde: "Partage ouvert à tout le monde",
+      compte_privilegie_inactif: "Compte admin inactif"
+    };
+    const agentById = new Map(agents.map(agent => [agent.id, agent]));
+    const coats = [
+      ["#c18c64", "#785a47"], ["#90ad80", "#576f56"], ["#9a91bc", "#645d80"],
+      ["#b87e83", "#744e60"], ["#7eafbd", "#506f7f"], ["#d9b477", "#8d6a49"]
+    ];
+    const skins = ["#eac39a", "#d4a47c", "#b98160", "#986651"];
+    const hair = ["#423239", "#665044", "#302c32", "#89573e", "#c5a172"];
+
+    function hash(name) {
+      return Array.from(name).reduce((value, char) => Math.imul(value ^ char.codePointAt(0), 16777619), 2166136261) >>> 0;
+    }
+
+    const people = data.objets.filter(item => item.type === "utilisateur").map((item, index) => {
+      const seed = hash(item.nom);
+      const [coat, shade] = coats[seed % coats.length];
+      return {
+        ...item, coat, shade, skin: skins[(seed >>> 4) % skins.length], hair: hair[(seed >>> 8) % hair.length],
+        style: (seed >>> 16) % 4, index,
+        source: [30 + index % 5 * 19 + (seed >>> 20) % 5 - 2, 170 + Math.floor(index / 5) * 28 + (seed >>> 24) % 7 - 3],
+        home: [302 + index % 5 * 35, 185 + Math.floor(index / 5) * 35]
+      };
+    });
+    const objectById = new Map(data.objets.map(item => [item.id, item]));
+    const cargoObjects = data.objets.filter(item => Object.hasOwn(types, item.type) && item.type !== "utilisateur");
+    const cargoYard = item => item.type === "partage" ? "fichiers" : item.type === "lecteur" ? "poste-test" : "dc02";
+    const compactDepot = cargoObjects.length > 35;
+    const compactHall = cargoObjects.filter(item => cargoYard(item) === "dc02").length > 24;
+    const cratesByStep = new Map();
+    const yardCounts = new Map();
+    const crates = cargoObjects.map((item, index) => {
+      const yard = cargoYard(item);
+      const slot = yardCounts.get(yard) || 0;
+      yardCounts.set(yard, slot + 1);
+      const tight = yard === "dc02" && compactHall;
+      const depotColumns = compactDepot ? 11 : 7;
+      const depotPitch = compactDepot ? 6 : 10;
+      const [left, top, columns] = { dc02: [293, 119, 8], fichiers: [399, 110, 7], "poste-test": [423, 166, 6] }[yard];
+      const crate = {
+        ...item,
+        crateSource: [125 + index % depotColumns * depotPitch, 178 + Math.floor(index / depotColumns) * depotPitch],
+        crateTarget: tight ? [289 + slot % 16 * 6, 116 + Math.floor(slot / 16) * 6]
+          : [left + slot % columns * 9, top + Math.floor(slot / columns) * 9],
+        compactTarget: tight
+      };
+      if (!cratesByStep.has(item.etape)) cratesByStep.set(item.etape, []);
+      cratesByStep.get(item.etape).push(crate);
+      return crate;
+    });
+
+    const stepById = new Map(data.etapes.map(step => [step.id, step]));
+    const terminalEvent = { fait: "done", echec: "error", "en cours": "start" };
+    const lastEvent = new Map();
+    const upstream = new Map();
+    for (const event of data.evenements) {
+      if (event.state === terminalEvent[stepById.get(event.etape)?.etat] && Number.isFinite(Date.parse(event.ts))) {
+        if (!lastEvent.has(event.etape)) lastEvent.set(event.etape, event.ts);  // first completion: reruns keep their place
+      }
+      if (event.agent === "inventaire" || event.agent === "architecte") upstream.set(event.agent, event);
+    }
+    const timed = data.etapes.filter(step => lastEvent.has(step.id))
+      .sort((a, b) => lastEvent.get(a.id).localeCompare(lastEvent.get(b.id)));
+    const timeline = data.etapes.map(step => lastEvent.has(step.id) ? timed.shift() : step);
+    const stepPosition = new Map(timeline.map((step, index) => [step.id, index + 1]));
+    const checkpoints = timeline.filter(step => step.etat !== "a faire");
+    const current = stepPosition.get(checkpoints.at(-1)?.id) || 0;
+
+    let cursor = current;
+    let active = null;
+    let playback = null;
+    let opened = null;
+    let opener = null;
+    let pointer = null;
+    let hits = [];
+    let frameId = 0;
+    let lastDraw = -Infinity;
+    const personButtons = new Map();
+
+    function node(tag, value, className) {
+      const element = document.createElement(tag);
+      if (value !== undefined) element.textContent = value;
+      if (className) element.className = className;
+      return element;
+    }
+
+    function state(id) {
+      if (active?.step.id === id) {
+        if (id === "E1" && active.step.etat === "fait" && active.progress >= .16) return "fait";
+        if (active.step.etat === "echec" && active.progress >= .62) return "echec";
+        return active.step.etat === "non confirme" ? "non confirme" : "en cours";
+      }
+      return stepPosition.get(id) <= cursor ? stepById.get(id).etat : "a faire";
+    }
+
+    const done = id => state(id) === "fait";
+    const pending = () => active?.step || timeline[cursor - 1];
+    const clamp = value => Math.max(0, Math.min(1, value));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const activeUpstream = id => cursor === current && !playback &&
+      ["start", "analysing", "collecting"].includes(upstream.get(id)?.state);
+
+    function route(points, progress) {
+      const segments = points.slice(1).map(([x, y], i) => Math.hypot(x - points[i][0], y - points[i][1]));
+      let distance = clamp(progress) * segments.reduce((total, length) => total + length, 0);
+      for (const [i, length] of segments.entries()) {
+        if (length && distance < length) {
+          const [x, y] = points[i];
+          const [toX, toY] = points[i + 1];
+          return [lerp(x, toX, distance / length), lerp(y, toY, distance / length)].map(Math.round);
+        }
+        distance -= length;
+      }
+      return points.at(-1);
+    }
+
+    function crossing(from, to, progress, lane = 0) {
+      const y = 145 + lane;
+      return route([from, [from[0], y], [195, y], [267, y], [to[0], y], to], progress);
+    }
+
+    function employeePosition(person) {
+      const moving = active?.step.id === person.etape && active.step.etat === "fait";
+      const home = [person.home[0] + 8, person.home[1] + 3];
+      if (!moving) return { position: done(person.etape) ? home : person.source };
+      const progress = clamp((active.progress - .16 - person.index * .018) / .56);
+      const crossingY = 142 + person.index % 3 * 3;
+      const path = [person.source, [person.source[0], crossingY], [195, crossingY],
+        [285, crossingY], [285, home[1]], home];
+      return {
+        position: route(path, progress),
+        walking: progress > 0 && progress < 1
+      };
+    }
+
+    function testVisit(progress) {
+      const doors = [[380, 151], ...(done("E8") ? [[420, 151]] : []),
+        ...(done("E6") ? [[428, 106]] : []), [326, 111]];
+      const stage = Math.min(doors.length - 2, Math.floor(progress * (doors.length - 1)));
+      const leg = clamp(progress * (doors.length - 1) - stage);
+      const [x, y] = doors[stage];
+      const [toX, toY] = doors[stage + 1];
+      const path = y === toY ? [[x, y], [toX, toY]]
+        : [[x, y], [x, 151], [366, 151], [366, 116], [toX, toY]];
+      const position = motion.matches ? [toX, toY] : route(path, leg / .72);
+      return { position, walking: !motion.matches && leg < .72 };
+    }
+
+    function moveCrates(step, status, progress) {
+      const shipment = cratesByStep.get(step?.id) || [];
+      if (step?.etat === "echec" && (status === "echec" || active)) {
+        // A service step can fail without owning an object in the inventory.
+        const serviceCrate = ["E6", "E11", "E14"].includes(step.id)
+          ? crates.find(item => item.type === "partage") : crates.find(item => item.type === "fsmo");
+        const cargo = shipment[0] || serviceCrate || crates[0];
+        const drop = active ? clamp((progress - .62) / .26) : 1;
+        const carrier = route([[191, 153], [195, 145], [225, 145], [202, 145]], progress / .86);
+        return { shipment, loaded: status === "echec" ? null : cargo, fallen: cargo, drop, carrier };
+      }
+      if (!(status === "en cours" || active?.step.etat === "fait") || !shipment.length) return { shipment };
+      const distance = clamp((progress - .05) / .88) * shipment.length;
+      const index = Math.floor(distance);
+      const item = shipment[index];
+      if (!item) return { shipment, delivered: index };
+      const leg = distance - index;
+      if (leg < .72) {
+        return { shipment, delivered: index, loaded: item, carrier: crossing(item.crateSource, item.crateTarget, leg / .72, 2) };
+      }
+      const pickup = shipment[index + 1]?.crateSource || [191, 153];
+      return {
+        shipment, delivered: index + 1,
+        carrier: crossing(pickup, item.crateTarget, 1 - (leg - .72) / .28, 2)
+      };
+    }
+
+    function draw(time) {
+      const step = pending();
+      const status = step ? state(step.id) : "a faire";
+      const working = status === "en cours";
+      const failed = status === "echec";
+      const progress = active?.progress ?? (motion.matches ? .7 : (time % 6200) / 6200);
+      const checking = working && ["E11", "E14"].includes(step.id);
+      const candidates = checking ? people.filter(person => done(person.etape)) : [];
+      const visitor = candidates[step?.id === "E14" ? Math.floor(candidates.length / 2) : 0];
+      const visit = checking ? testVisit(progress) : null;
+
+      art.land({
+        cleared: done("E16"), off: done("E13"), warehouse: done("E6"), hut: done("E8"),
+        time
+      });
+      const figures = [];
+      const marks = [];
+      let departed = 0;
+      for (const person of people) {
+        const { position, walking } = employeePosition(person);
+        if (done(person.etape) && !walking && (!active || active.step.id !== person.etape || position[0] > 270)) departed++;
+        const lit = done(person.etape) && (done("E14") ? 2 : Number(done("E11")));
+        art.home(...person.home, person.coat, lit);
+        const [x, y] = person === visitor ? [visit.position[0] + 10, visit.position[1] + 2] : position;
+        figures.push({ item: person, x, y, walking: walking || (person === visitor && visit.walking) });
+      }
+
+      const { shipment, loaded, delivered, fallen, drop, carrier } = moveCrates(step, status, progress);
+      for (const item of crates) {
+        if (item === fallen || item === loaded) continue;
+        const atTarget = item.etape === step?.id && active && active.step.etat === "fait"
+          ? shipment.indexOf(item) < delivered : done(item.etape);
+        const [x, y] = atTarget ? item.crateTarget : item.crateSource;
+        figures.push({ item, x, y, crate: true, small: atTarget ? item.compactTarget : compactDepot });
+      }
+      if (failed) art.splash(233, 153 + Math.round(15 * drop), drop, time);
+      if (failed && fallen && drop < 1) {
+        figures.push({ item: fallen, x: 225 + Math.round(8 * drop), y: 149 + Math.round(17 * drop), crate: true });
+      }
+
+      const snapshot = step && step.agent === "retour-arriere" && (working || done(step.id));
+      for (const agent of agents) {
+        let { x, y } = agent;
+        let walking = false;
+        const involved = working && step.agent === agent.id;
+        const onDuty = involved || activeUpstream(agent.id);
+        if (agent.id === "inventaire" && !motion.matches) {
+          [x, y] = route([[29, 100], [48, 120], [91, 124], [106, 96], [85, 88], [56, 93], [29, 100]], (time % 11000) / 11000);
+          walking = true;
+        }
+        if (agent.id === "construction" && step?.id === "E1") [x, y] = [340, 112];
+        if (agent.id === "migrateur" && carrier && (active || !failed)) {
+          [x, y] = carrier;
+          walking = !motion.matches && (!failed || drop < 1);
+        } else if (agent.id === "migrateur" && involved && ["E13", "E16"].includes(step.id)) {
+          [x, y] = [158, 118];
+        }
+        if (agent.id === "retour-arriere" && failed) {
+          [x, y] = route([[agent.x, agent.y], [190, 132], [215, 144]], drop);
+          walking = drop < 1;
+        }
+        if (agent.id === "testeur" && visit) {
+          [x, y] = visit.position;
+          walking = visit.walking;
+        }
+        figures.push({ item: agent, x, y, walking, working: onDuty || (agent.id === "retour-arriere" && (failed || snapshot)),
+          cargo: agent.id === "migrateur" ? loaded : null });
+        if (onDuty) marks.push({ x, y, text: involved ? shortTitles[step.id] || step.titre :
+          agent.id === "inventaire" ? "Relevé de la forêt" : "Préparation du plan" });
+      }
+
+      hits = [];
+      for (const figure of figures.sort((a, b) => a.y - b.y)) {
+        const { item, x, y, crate, cargo, small } = figure;
+        if (crate) {
+          art.crate(x, y, item.type, small);
+          hits.push({ item, x, y, width: small ? 3 : 4, height: small ? 5 : 8 });
+          continue;
+        }
+        art.person(figure, time);
+        hits.push({ item, x, y, width: 8, height: 21 });
+        if (cargo) {
+          art.crate(x + 6, y - 6, cargo.type);
+          hits.push({ item: cargo, x: x + 6, y: y - 6, width: 5, height: 8 });
+        }
+      }
+      if (failed && fallen && drop === 1) {
+        hits.push({ item: fallen, x: 233, y: 170, width: 8, height: 12 });
+      }
+      for (const mark of marks) art.bubble(mark.x, mark.y - 28, mark.text);
+      const hover = hit(pointer);
+      canvas.style.cursor = hover ? "pointer" : "";
+      if (hover) art.bubble(hover.x, hover.y - hover.height - 4, hover.item.nom, true);
+      const count = `${departed} habitants sur ${people.length} ont quitté la forêt`;
+      if ($("counter").textContent !== count) $("counter").textContent = count;
+    }
+
+    function hit(point) {
+      if (!point) return null;
+      const [x, y] = point;
+      return hits.findLast(mark => Math.abs(x - mark.x) <= mark.width && y <= mark.y + 2 && y >= mark.y - mark.height);
+    }
+
+    function showStep() {
+      const step = pending();
+      const status = step ? state(step.id) : "a faire";
+      $("step-title").textContent = step ? `${step.id} · ${step.titre}` : "Avant la migration";
+      $("step-meta").textContent = step ? `${agentById.get(step.agent)?.nom || step.agent} · ${labels[status]}` : "Les habitants sont dans la forêt Microsoft";
+      $("rollback").hidden = status !== "echec";
+      const position = stepPosition.get(step?.id) || 0;
+      $("cursor").value = position;
+      $("cursor").setAttribute("aria-valuetext", step ? `${step.id} · ${step.titre}` : "Départ");
+      for (const [index, button] of stepButtons.entries()) {
+        if (index + 1 === position) button.setAttribute("aria-current", "step");
+        else button.removeAttribute("aria-current");
+      }
+      if (opened) renderPanel(opened);
+    }
+
+    function jump(position) {
+      playback = null;
+      active = null;
+      cursor = position;
+      $("replay").textContent = "Rejouer";
+      showStep();
+      draw(motion.matches ? 0 : performance.now());
+    }
+
+    function replay() {
+      if (playback || motion.matches || !current) {
+        jump(current);
+        return;
+      }
+      const weights = checkpoints.map(step => step.id === "E1" ? 2.4 : cratesByStep.has(step.id) ? 1.4 : 1);
+      const total = weights.reduce((sum, weight) => sum + weight, 0);
+      const now = performance.now();
+      playback = { elapsed: 0, last: now, checkpoints: checkpoints.map((step, i) => ({
+        step, duration: 40000 * weights[i] / total
+      })) };
+      cursor = 0;
+      active = null;
+      $("replay").textContent = "Terminer le rejeu";
+      advance(now);
+      draw(now);
+    }
+
+    function advance(now) {
+      if (!playback) return;
+      playback.elapsed += now - playback.last;
+      playback.last = now;
+      let elapsed = playback.elapsed;
+      let previous = 0;
+      for (const { step, duration } of playback.checkpoints) {
+        if (elapsed < duration) {
+          const before = active && state(active.step.id);
+          const changed = active?.step !== step;
+          cursor = previous;
+          active = { step, progress: elapsed / duration };
+          if (changed || before !== state(step.id)) showStep();
+          return;
+        }
+        elapsed -= duration;
+        previous = stepPosition.get(step.id);
+      }
+      jump(current);
+    }
+
+    function tick(now) {
+      if (now - lastDraw >= 32) {
+        lastDraw = now;
+        advance(now);
+        draw(now);
+      }
+      frameId = requestAnimationFrame(tick);
+    }
+
+    function syncMotion() {
+      cancelAnimationFrame(frameId);
+      if (document.hidden) return;
+      if (playback) {
+        if (motion.matches) jump(current);
+        else playback.last = performance.now();
+      }
+      draw(motion.matches ? 0 : performance.now());
+      if (!motion.matches) frameId = requestAnimationFrame(tick);
+    }
+
+    function printValue(value) {
+      if (typeof value === "boolean") return value ? "Oui" : "Non";
+      if (Array.isArray(value)) return value.length ? value.join(", ") : "—";
+      return String(value);
+    }
+
+    function appendStep(body, step) {
+      const status = state(step.id);
+      body.append(node("h3", `${step.id} · ${step.titre}`), node("p", labels[status]));
+      if (status === "a faire" || status === "en cours" || !step.controles.length) return;
+      const list = node("ul");
+      for (const check of step.controles) {
+        const ok = check.ok === true;
+        const li = node("li", check.nom + " · ");
+        li.append(node("strong", ok ? "OK" : "ÉCHEC", ok ? "check-ok" : "check-failed"));
+        list.append(li);
+      }
+      body.append(list);
+    }
+
+    function appendAudit(body) {
+      const audit = data.audit;
+      if (!audit) {
+        body.append(node("p", "Pas encore d’audit exporté."));
+        return;
+      }
+      body.append(node("h3", `Dernier audit · ${audit.verdict}`),
+        node("p", `${audit.constats.length} constat(s).`));
+      if (audit.exercice) {
+        const e = audit.exercice;
+        body.append(node("h3", "Exercice des failles cachées"),
+          node("p", `${e.trouvees} sur ${e.cachees} trouvées à l’aveugle, ${e.en_trop} fausse(s) alerte(s).`));
+      }
+    }
+
+    function showAudit() {
+      const audit = data.audit;
+      if (!audit) return;
+      const e = audit.exercice;
+      $("audit-meta").textContent = `Auditeur · contrôles en lecture seule · dernier audit : `
+        + (audit.constats.length ? `${audit.constats.length} constat(s)` : "aucune faille");
+      if (e) {
+        $("audit-score").textContent = `${e.trouvees}/${e.cachees}`;
+        for (const row of e.detail) {
+          const li = node("li", controlNames[row.controle] || row.controle);
+          if (!row.trouvee) li.className = "missed";
+          $("audit-failles").append(li);
+        }
+        $("audit-note").textContent = `${e.cachees} failles cachées dans le domaine sur des comptes leurres, `
+          + `${e.trouvees} trouvées sans connaître le corrigé, ${e.en_trop} fausse(s) alerte(s). Le labo est ensuite remis à zéro.`;
+      }
+      $("audit").hidden = false;
+    }
+
+    function renderPanel(item) {
+      $("detail-name").textContent = item.nom;
+      $("detail-kind").textContent = item.role ? "Agent" : types[item.type];
+      const body = $("detail-body");
+      body.replaceChildren();
+      if (item.role) {
+        body.append(node("p", item.role));
+        if (item.id === "auditeur") {
+          appendAudit(body);
+          return;
+        }
+        const steps = timeline.filter(step => step.agent === item.id);
+        if (!steps.length) {
+          const event = upstream.get(item.id);
+          body.append(node("p", event?.message || "En amont du plan de migration."));
+        }
+        for (const step of steps) appendStep(body, step);
+        return;
+      }
+      const dl = node("dl");
+      for (const [key, value] of Object.entries(item.attributs)) {
+        if (!Object.hasOwn(fields, key)) continue;
+        const dd = node("dd");
+        if (key === "groupesAcl") {
+          for (const [acl, title] of [["partage", "Partage"], ["racine", "Racine"], ["refus", "Refus"]]) {
+            if (value[acl]) dd.append(node("div", `${title} · ${printValue(value[acl])}`));
+          }
+        } else dd.textContent = printValue(value);
+        dl.append(node("dt", fields[key]), dd);
+      }
+      body.append(dl);
+      if (item.type !== "utilisateur" && item.liens.length) {
+        const names = item.liens.map(id => objectById.get(id)?.nom).filter(Boolean);
+        if (names.length) body.append(node("p", "Objets liés · " + names.join(", ")));
+      }
+      const step = stepById.get(item.etape);
+      if (step) body.append(node("h3", `${step.id} · ${step.titre}`), node("p", labels[state(step.id)]));
+    }
+
+    function open(item, source) {
+      opened = item;
+      opener = source;
+      renderPanel(item);
+      $("panel").hidden = false;
+      $("panel").scrollTop = 0;
+      for (const [id, button] of personButtons) button.setAttribute("aria-expanded", String(id === item.id));
+      if (source !== canvas) $("panel").scrollIntoView({ block: "nearest" });
+      $("close").focus({ preventScroll: true });
+    }
+
+    function close() {
+      if (!opened) return;
+      opened = null;
+      $("panel").hidden = true;
+      for (const button of personButtons.values()) button.setAttribute("aria-expanded", "false");
+      opener?.focus();
+      opener = null;
+    }
+
+    function roster(id, items) {
+      const list = $(id);
+      for (const item of items) {
+        const li = node("li");
+        const button = node("button", undefined, "person");
+        const swatch = node("span", undefined, "swatch");
+        swatch.setAttribute("aria-hidden", "true");
+        swatch.style.setProperty("--coat", item.coat);
+        button.type = "button";
+        button.setAttribute("aria-controls", "panel");
+        button.setAttribute("aria-expanded", "false");
+        button.append(swatch, node("span", item.nom));
+        button.addEventListener("click", () => open(item, button));
+        personButtons.set(item.id, button);
+        li.append(button);
+        list.append(li);
+      }
+    }
+
+    function coordinates(event) {
+      const bounds = canvas.getBoundingClientRect();
+      return [(event.clientX - bounds.left) * canvas.width / bounds.width,
+        (event.clientY - bounds.top) * canvas.height / bounds.height];
+    }
+
+    roster("agents", agents);
+    roster("inhabitants", people);
+    const stepButtons = timeline.map((step, index) => {
+      const button = node("button", step.id, "step");
+      button.type = "button";
+      button.dataset.state = step.etat;
+      button.title = `${step.id} · ${step.titre} · ${labels[step.etat]}`;
+      button.setAttribute("aria-label", button.title);
+      button.addEventListener("click", () => jump(index + 1));
+      $("steps").append(button);
+      return button;
+    });
+    $("steps").style.setProperty("--step-count", timeline.length);
+    $("cursor").max = timeline.length;
+    $("cursor").addEventListener("input", event => jump(Number(event.target.value)));
+    $("replay").addEventListener("click", replay);
+    $("replay").disabled = !current;
+    $("close").addEventListener("click", close);
+    document.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
+    canvas.addEventListener("pointermove", event => {
+      if (event.pointerType === "touch") return;
+      pointer = coordinates(event);
+      if (motion.matches) draw(0);
+    });
+    canvas.addEventListener("pointerleave", () => {
+      pointer = null;
+      if (motion.matches) draw(0);
+    });
+    canvas.addEventListener("click", event => {
+      const target = hit(coordinates(event));
+      if (target) open(target.item, canvas);
+    });
+    const frame = $("frame");
+    $("west").addEventListener("click", () => { frame.scrollLeft = 0; });
+    $("east").addEventListener("click", () => { frame.scrollLeft = frame.scrollWidth; });
+    const size = new ResizeObserver(() => {
+      const narrow = frame.scrollWidth > frame.clientWidth;
+      const wasNarrow = !$("map-nav").hidden;
+      $("map-nav").hidden = !narrow;
+      if (narrow) {
+        frame.tabIndex = 0;
+        frame.setAttribute("aria-label", "Carte du village, défilement horizontal");
+        if (!wasNarrow && done("E1")) frame.scrollLeft = frame.scrollWidth;
+      } else {
+        frame.removeAttribute("tabindex");
+        frame.removeAttribute("aria-label");
+      }
+    });
+    size.observe(frame);
+    document.addEventListener("visibilitychange", syncMotion);
+    motion.addEventListener("change", syncMotion);
+    $("demo").hidden = !data.demo;
+    showAudit();
+    $("showcase").hidden = false;
+    showStep();
+    syncMotion();
+  })();
+  </script>
+</body>
+</html>

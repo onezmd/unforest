@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0b0c">
+  <title>unforest — la traversée</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0b0c;
+      --surface: #111113;
+      --line: #27272b;
+      --text: #ebebed;
+      --muted: #a0a0a8;
+      --verified: #80b69d;
+      --running: #d2ad71;
+      --failed: #e48d90;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+      font: 14px/1.5 Inter, system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    main { width: min(100% - 64px, 1360px); margin: 0 auto; padding: 38px 0 24px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(24px, 3.2vw, 36px); letter-spacing: -.055em; font-weight: 580; line-height: 1.15; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:disabled { opacity: .48; cursor: default; }
+    :focus-visible { outline: 2px solid #e1e1e6; outline-offset: 3px; }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); }
+    .verified, [data-state="fait"] { --status: var(--verified); }
+    [data-state="en cours"], [data-state="non confirme"] { --status: var(--running); }
+    [data-state="echec"] { --status: var(--failed); }
+    .status { color: var(--status, var(--muted)); }
+    .top, .timeline-head, .caption, .panel-top, .range-line { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+    .top { align-items: end; margin-bottom: 23px; }
+    #counter { margin-top: 7px; color: var(--muted); }
+    #counter strong { color: var(--verified); font-weight: 600; }
+    .source { text-align: right; }
+    #domain { font-size: 13px; }
+    #source, #demo { font-size: 12px; color: var(--muted); }
+    #demo { padding: 8px 13px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 6px; }
+    .board, .timeline { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+    .board { position: relative; }
+    .banks { display: grid; grid-template-columns: 39% 22% 39%; min-height: 76px; border-bottom: 1px solid var(--line); }
+    .bank { padding: 13px 15px 11px; min-width: 0; }
+    .bank h2 { font-size: 14px; font-weight: 550; }
+    .bank h2 span { color: var(--muted); font-weight: 400; }
+    .bank[data-power="off"] { opacity: .5; }
+    .passage { text-align: center; background: #0e0e10; border-inline: 1px solid var(--line); }
+    .passage h2 { color: var(--muted); font-size: 12px; letter-spacing: .075em; text-transform: uppercase; }
+    .target { text-align: right; }
+    .bank-meta { display: flex; flex-wrap: wrap; gap: 4px; justify-content: inherit; margin-top: 5px; }
+    .target .bank-meta { justify-content: end; }
+    .passage .bank-meta { justify-content: center; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 5px; border: 1px solid #333337; border-radius: 4px; font-size: 11px; line-height: 1.45; color: var(--status, var(--muted)); }
+    button.badge { background: #18181b; }
+    button.badge:hover { border-color: var(--status, var(--muted)); }
+    .graph-wrap { overflow: auto; max-height: 58vh; background: #101012; }
+    #graph { display: block; width: 100%; min-width: 350px; }
+    .channel { fill: #0d0d0f; }
+    .bank-edge { stroke: #2b2b30; stroke-dasharray: 2 5; }
+    .lane-rule { stroke: #222226; }
+    .lane-label { fill: #aaaab2; font-size: 12px; font-weight: 530; }
+    .lane-count { fill: #8e8e97; font: 11px var(--mono); }
+    .left-tint { fill: #0b0b0c; opacity: .54; }
+    .link { fill: none; stroke: #505058; stroke-width: .8; opacity: .42; pointer-events: none; }
+    .link[data-state="fait"] { stroke: var(--verified); opacity: .35; }
+    .link[data-state="echec"] { stroke: var(--failed); }
+    .link.denied { stroke-dasharray: 2 3; }
+    .link.lit { stroke: var(--verified); opacity: .78; stroke-width: 1.35; }
+    .link.highlight { stroke: var(--status, #c0c0c9); opacity: .95; stroke-width: 1.25; }
+    .link.denied.highlight { stroke: var(--failed); }
+    .link.dim { opacity: .12; }
+    .object { color: var(--status, #9696a0); cursor: pointer; outline: none; }
+    .object.dim { opacity: .48; }
+    .object .hit { fill: transparent; }
+    .object .focus { fill: none; stroke: transparent; }
+    .object:is(:focus-visible, .selected, :hover) .focus { stroke: currentColor; }
+    .object .shape { fill: currentColor; stroke: #101012; stroke-width: 1.15; }
+    .object .ring { fill: #101012; stroke: currentColor; stroke-width: 1.3; }
+    .object[data-disabled="true"] .shape { fill: #101012; stroke: currentColor; }
+    .object .review { fill: var(--verified); stroke: var(--bg); stroke-width: 1; }
+    .object.lit .shape { stroke: var(--verified); stroke-width: 1.8; }
+    .pulse { fill: var(--verified); pointer-events: none; }
+    .caption { flex-wrap: wrap; gap: 6px 12px; padding: 9px 13px; min-height: 40px; border-top: 1px solid var(--line); font-size: 12px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 13px; color: var(--muted); }
+    .legend span, #finale { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--status, #85858e); }
+    #hover-name { overflow-wrap: anywhere; }
+    .panel { position: absolute; z-index: 2; top: 8px; right: 8px; bottom: 8px; width: min(350px, calc(100% - 16px)); overflow: auto; border: 1px solid #37373d; border-radius: 8px; background: #141416; padding: 15px; }
+    .panel-top { align-items: start; }
+    .panel-top > div { min-width: 0; }
+    #object-type { color: var(--muted); font-size: 12px; }
+    #object-name { overflow-wrap: anywhere; font-size: 19px; line-height: 1.25; letter-spacing: -.025em; font-weight: 570; }
+    .close, .replay { border: 1px solid #37373d; border-radius: 6px; background: #1b1b1e; }
+    .close { flex: none; width: 32px; height: 32px; }
+    .close:hover, .replay:hover:not(:disabled) { background: #26262a; }
+    dl { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1fr); gap: 6px 12px; font-size: 12px; margin: 14px 0; }
+    dt { color: var(--muted); }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    .panel-step { border-top: 1px solid var(--line); padding-top: 11px; margin-top: 14px; }
+    .panel-step h3 { font-size: 13px; font-weight: 560; margin: 0; }
+    .panel-step p, .checks { font-size: 12px; }
+    .checks { list-style: none; margin: 6px 0 0; padding: 0; }
+    .checks li { display: flex; align-items: baseline; gap: 8px; justify-content: space-between; padding: 4px 0; }
+    .checks .status { white-space: nowrap; }
+    .timeline { margin-top: 12px; padding: 12px 13px 10px; }
+    .timeline-head { min-height: 44px; margin-bottom: 9px; }
+    .timeline h2 { font-size: 13px; font-weight: 570; }
+    #step-meta { font-size: 12px; margin-top: 2px; }
+    .replay { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 104px; min-height: 36px; padding: 4px 9px; font-size: 12px; }
+    .replay svg { flex: none; }
+    #steps { display: grid; grid-template-columns: repeat(17, minmax(0, 1fr)); gap: 4px; }
+    #steps button { min-width: 0; min-height: 39px; border: 1px solid transparent; border-radius: 5px; background: #161618; color: var(--status, var(--muted)); padding: 0; font: 11px var(--mono); }
+    #steps button::after { display: block; content: ""; width: 56%; height: 2px; background: var(--status, #48484f); margin: 4px auto 0; }
+    #steps button:hover, #steps [aria-current="step"] { border-color: #67676f; background: #222225; }
+    .range-line { margin-top: 8px; font: 11px var(--mono); color: var(--muted); }
+    #cursor { flex: 1; min-width: 0; margin: 0; height: 23px; accent-color: #a4a4ab; cursor: pointer; }
+    #empty { padding: 24px; text-align: center; }
+    @media (max-width: 850px) {
+      main { width: calc(100% - 32px); padding-top: 24px; }
+      .bank { padding-inline: 9px; }
+    }
+    @media (max-width: 600px) {
+      main { width: calc(100% - 20px); }
+      .top { align-items: start; flex-direction: column; gap: 8px; }
+      .source { text-align: left; }
+      #steps { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+      .bank h2 span { display: block; font-size: 11px; }
+      .bank-meta { margin-top: 3px; }
+      .timeline-head { align-items: start; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="top">
+      <div>
+        <h1>unforest — la traversée</h1>
+        <p id="counter" aria-live="polite"></p>
+      </div>
+      <div class="source">
+        <p><a href="index.html" style="color:inherit">← Le village</a></p>
+        <p id="domain" class="mono"></p>
+        <p id="source"></p>
+      </div>
+    </header>
+    <p id="demo" hidden>Démonstration : objets du jeu de test, état saisi à la main</p>
+    <p id="empty" class="board muted" hidden>Aucun relevé. Générer <span class="mono">donnees.js</span> avec <span class="mono">exporter.py</span>.</p>
+    <section class="board" id="board" aria-label="Carte de la migration" hidden>
+      <header class="banks">
+        <div class="bank" id="dc01">
+          <h2><b class="mono">DC01</b> <span>· Windows Server 2022</span></h2>
+          <div class="bank-meta"><span class="badge" id="power" hidden>éteint</span></div>
+        </div>
+        <div class="bank passage">
+          <h2>Passage</h2>
+          <div class="bank-meta" id="rollback"><span class="badge" id="rollback-label" data-state="echec" hidden>retour arrière</span></div>
+        </div>
+        <div class="bank target">
+          <h2><b class="mono">dc02</b> <span>· Samba</span></h2>
+          <div class="bank-meta" id="target-nodes">
+            <button type="button" class="badge verified" data-service="E10" hidden>durci</button>
+            <button type="button" class="badge verified" data-service="E17" hidden>documenté</button>
+          </div>
+        </div>
+      </header>
+      <div class="graph-wrap" id="graph-wrap">
+        <svg id="graph" role="group" aria-label="Objets du domaine entre les rives Windows et Samba">
+          <g id="banks-layer" aria-hidden="true"></g>
+          <g id="links" aria-hidden="true"></g>
+          <g id="objects"></g>
+          <g id="pulses" aria-hidden="true"></g>
+        </svg>
+      </div>
+      <footer class="caption">
+        <div class="legend" aria-label="Légende">
+          <span><i class="dot" aria-hidden="true"></i> À la source</span>
+          <span data-state="fait"><i class="dot" aria-hidden="true"></i> Vérifié</span>
+          <span data-state="en cours"><i class="dot" aria-hidden="true"></i> En cours</span>
+          <span data-state="echec"><i class="dot" aria-hidden="true"></i> Retour arrière</span>
+          <span id="review-legend" class="badge verified" hidden><i class="dot" aria-hidden="true"></i> Revu</span>
+        </div>
+        <span id="hover-name" class="mono" hidden></span>
+        <span id="finale" class="verified status" hidden><i class="dot" aria-hidden="true"></i><span id="finale-label">Lundi matin</span></span>
+      </footer>
+      <aside class="panel" id="panel" aria-labelledby="object-name" hidden>
+        <div class="panel-top">
+          <div><p id="object-type"></p><h2 id="object-name"></h2></div>
+          <button type="button" class="close" id="close" aria-label="Fermer la fiche">×</button>
+        </div>
+        <dl id="attributes"></dl>
+        <div id="object-stages"></div>
+      </aside>
+    </section>
+    <section class="timeline" id="timeline" aria-label="Chronologie" hidden>
+      <div class="timeline-head">
+        <div><h2 id="step-title"></h2><p id="step-meta" class="status"></p></div>
+        <button type="button" class="replay" id="replay">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2 6a5 5 0 1 1 1 4M2 2v4h4" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span id="replay-label">Rejouer</span>
+        </button>
+      </div>
+      <div id="steps" role="group" aria-label="Étapes du plan"></div>
+      <div class="range-line">
+        <label for="cursor">Départ</label>
+        <input type="range" id="cursor" min="0" value="0" aria-label="Position dans la chronologie">
+        <span>Fin du plan</span>
+      </div>
+    </section>
+  </main>
+  <script src="donnees.js"></script>
+  <script>
+  (() => {
+    const $ = id => document.getElementById(id);
+    const data = window.UNFOREST;
+    if (!data) {
+      $("empty").hidden = false;
+      return;
+    }
+
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const labels = { "a faire": "À faire", "fait": "Vérifié", "en cours": "En cours", "echec": "Échec",
+      "non confirme": "Contrôles non confirmés" };
+    const kinds = {
+      utilisateur: "Utilisateur", groupe: "Groupe", ou: "Unité d’organisation", "zone-dns": "Zone DNS",
+      dns: "Enregistrement DNS", fsmo: "Rôle FSMO", gpo: "GPO", politique: "Politique du domaine",
+      partage: "Partage", lecteur: "Lecteur pam_mount"
+    };
+    const attributeNames = {
+      sam: "Identifiant", displayName: "Nom affiché", title: "Fonction", department: "Service", enabled: "Compte actif",
+      adminCount: "adminCount", ou: "Unité d’organisation", groupes: "Groupes", zone: "Zone", type: "Type DNS",
+      cible: "Cible DNS", port: "Port",
+      detenteurSource: "Titulaire dans l’inventaire", reglages: "Réglages", fileCount: "Fichiers recensés",
+      partage: "Partage", minPasswordLength: "Longueur minimale", complexityEnabled: "Complexité",
+      passwordHistoryCount: "Taille de l’historique", minPasswordAge: "Âge minimal", maxPasswordAge: "Âge maximal",
+      lockoutThreshold: "Seuil de verrouillage", lockoutDuration: "Durée de verrouillage",
+      lockoutObservationWindow: "Fenêtre d’observation", maxticketage: "Durée du ticket", maxrenewage: "Renouvellement",
+      maxserviceage: "Durée du ticket de service", maxclockskew: "Décalage d’horloge", ticketvalidateclient: "Validation du client"
+    };
+    const lanes = [
+      ["Utilisateurs", ["utilisateur"]], ["Groupes", ["groupe"]], ["OU & DNS", ["ou", "zone-dns", "dns"]],
+      ["Rôles FSMO", ["fsmo"]], ["Stratégies", ["gpo", "politique"]], ["Partages & lecteurs", ["partage", "lecteur"]]
+    ];
+    const adminGroups = new Set(["domain admins", "enterprise admins", "schema admins", "administrators"]);
+    const stepById = new Map(data.etapes.map(step => [step.id, step]));
+    const positions = new Map();
+    const nodes = new Map();
+    const laneItems = lanes.map(([label, types]) => ({ label, items: data.objets.filter(item => types.includes(item.type)) }));
+    const objects = new Map(laneItems.flatMap(({ items }) => items.map(item => [item.id, item])));
+    const lastEvent = new Map();
+    const terminalEvent = { fait: "done", echec: "error", "en cours": "start" };
+    for (const event of data.evenements) {
+      const step = stepById.get(event.etape);
+      if (step && terminalEvent[step.etat] === event.state && Number.isFinite(Date.parse(event.ts))) {
+        if (!lastEvent.has(step.id)) lastEvent.set(step.id, event.ts);  // first completion: reruns keep their place
+      }
+    }
+    const timed = data.etapes.filter(step => lastEvent.has(step.id))
+      .sort((a, b) => lastEvent.get(a.id).localeCompare(lastEvent.get(b.id)));
+    const ordered = data.etapes.map(step => lastEvent.has(step.id) ? timed.shift() : step);
+    const stepIndex = new Map(ordered.map((step, index) => [step.id, index + 1]));
+    const checkpoints = ordered.filter(step => step.etat !== "a faire");
+    const current = checkpoints.length ? stepIndex.get(checkpoints.at(-1).id) : 0;
+    const edges = [];
+    let cursor = current;
+    let pending = null;
+    let opened = null;
+    let opener = null;
+    let hovered = null;
+    let focused = null;
+    let replayTimer = null;
+    let playing = false;
+    let graphFrame = 0;
+    let pulseFrame = 0;
+    let litPhase = "";
+    let wasRetired = false;
+    let lastSize = 0;
+
+    function el(name, content, cls) {
+      const element = document.createElement(name);
+      element.textContent = content;
+      if (cls) element.className = cls;
+      return element;
+    }
+
+    function svg(name, attrs = {}) {
+      const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+      for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+      return element;
+    }
+
+    function state(id) {
+      if (id === pending) return "en cours";
+      return stepIndex.get(id) <= cursor ? stepById.get(id).etat : "a faire";
+    }
+
+    function isDone(id) { return state(id) === "fait"; }
+
+    function acl(item) {
+      return item.attributs.groupesAcl || { partage: [], racine: [], refus: [] };
+    }
+
+    function groupPaths(user) {
+      const paths = new Map();
+      const queue = [[user, []]];
+      for (const [item, path] of queue) {
+        for (const edge of item.outgoing) {
+          if (edge.to.type !== "groupe" || paths.has(edge.to.id)) continue;
+          const route = [...path, edge];
+          paths.set(edge.to.id, route);
+          queue.push([edge.to, route]);
+        }
+      }
+      return paths;
+    }
+
+    function visualShape(type) {
+      if (["groupe", "fsmo"].includes(type)) return svg("path", { d: "M0 -5.8 5.8 0 0 5.8 -5.8 0Z", class: "shape" });
+      if (["gpo", "ou", "partage"].includes(type)) return svg("rect", { x: -4.5, y: -4.5, width: 9, height: 9, rx: 1.5, class: "shape" });
+      if (["zone-dns", "politique", "lecteur"].includes(type)) return svg("circle", { r: 4.5, class: "ring" });
+      return svg("circle", { r: type === "dns" ? 3.8 : 4.7, class: "shape" });
+    }
+
+    for (const item of objects.values()) {
+      item.outgoing = [];
+      for (const id of item.liens) {
+        const to = objects.get(id);
+        if (!to) continue;
+        const denied = acl(to).refus.includes(item.nom);
+        const path = svg("path", { class: denied ? "link denied" : "link" });
+        const edge = { from: item, to, path, denied };
+        $("links").append(path);
+        edges.push(edge);
+        item.outgoing.push(edge);
+      }
+      const node = svg("g", { class: "object", tabindex: 0, role: "button", "aria-controls": "panel",
+        "aria-expanded": "false", "data-disabled": item.attributs.enabled === false });
+      const review = svg("circle", { r: 2.8, cx: 5.5, cy: -5.5, class: "review" });
+      node.append(svg("circle", { r: 10, class: "hit" }), svg("circle", { r: 9, class: "focus" }), visualShape(item.type), review);
+      node.addEventListener("pointerenter", () => { hovered = item; highlight(); });
+      node.addEventListener("pointerleave", () => { hovered = null; highlight(); });
+      node.addEventListener("focus", () => { focused = item; highlight(); });
+      node.addEventListener("blur", () => { focused = null; highlight(); });
+      node.addEventListener("click", () => open(item, node));
+      node.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          open(item, node);
+        }
+      });
+      nodes.set(item.id, { node, review });
+      $("objects").append(node);
+    }
+
+    const routes = [];
+    for (const user of objects.values()) {
+      if (user.type !== "utilisateur") continue;
+      const paths = groupPaths(user);
+      const groups = new Set([...paths.keys()].map(id => objects.get(id).nom));
+      user.privileged = Number(user.attributs.adminCount) === 1 || user.attributs.sam?.toLowerCase() === "administrator"
+        || [...groups, ...(user.attributs.groupes || [])].some(name => adminGroups.has(name.toLowerCase()));
+      if (user.attributs.enabled === false) continue;
+      const selectedShares = new Set();
+      for (const [id, path] of paths) {
+        const group = objects.get(id);
+        for (const edge of group.outgoing.filter(edge => edge.to.type === "partage")) {
+          const rule = acl(edge.to);
+          if (selectedShares.has(edge.to.id) || rule.refus.some(name => groups.has(name))) continue;
+          if (!rule.partage.some(name => groups.has(name)) || !rule.racine.some(name => groups.has(name))) continue;
+          selectedShares.add(edge.to.id);
+          routes.push({ edges: [...path, edge], user: user.id });
+        }
+      }
+    }
+
+    function highlight() {
+      const item = hovered || focused || (opened && objects.get(opened.id));
+      const connected = new Set(item ? [item.id] : []);
+      for (const edge of edges) {
+        const related = item && (edge.from === item || edge.to === item);
+        edge.path.classList.toggle("highlight", Boolean(related));
+        edge.path.classList.toggle("dim", Boolean(item && !related));
+        if (related) { connected.add(edge.from.id); connected.add(edge.to.id); }
+      }
+      for (const [id, { node }] of nodes) node.classList.toggle("dim", Boolean(item && !connected.has(id)));
+      $("hover-name").hidden = !item;
+      $("hover-name").textContent = item ? `${item.nom}${item.privileged && isDone("E9") ? " · revu" : ""}` : "";
+    }
+
+    function addAttribute(list, name, value) {
+      if (Array.isArray(value)) value = value.join(", ");
+      if (typeof value === "boolean") value = value ? "Oui" : "Non";
+      if (value !== "" && value != null) list.append(el("dt", name), el("dd", String(value)));
+    }
+
+    function renderPanel() {
+      if (!opened) return;
+      $("object-name").textContent = opened.nom;
+      $("object-type").textContent = `${kinds[opened.type] || opened.type}${opened.privileged && isDone("E9") ? " · revu" : ""}`;
+      const attrs = $("attributes");
+      attrs.replaceChildren();
+      for (const [key, value] of Object.entries(opened.attributs)) {
+        if (attributeNames[key]) addAttribute(attrs, attributeNames[key], value);
+      }
+      if (opened.type === "partage") {
+        const rule = acl(opened);
+        addAttribute(attrs, "ACL du partage", rule.partage);
+        addAttribute(attrs, "ACL à la racine", rule.racine);
+        addAttribute(attrs, "Groupes refusés", rule.refus);
+      }
+      attrs.hidden = !attrs.childElementCount;
+      $("object-stages").replaceChildren();
+      const ids = opened.privileged && state("E9") !== "a faire" ? [opened.etape, "E9"] : [opened.etape];
+      for (const id of ids) {
+        const step = stepById.get(id);
+        const verdict = state(id);
+        const section = el("section", "", "panel-step");
+        const meta = el("p", `${step.agent} · ${labels[verdict]}${verdict === "echec" ? " · retour arrière" : ""}`, "status");
+        meta.dataset.state = verdict;
+        section.append(el("h3", `${id} · ${step.titre}`), meta);
+        if (["fait", "echec", "non confirme"].includes(verdict)) {
+          const list = el("ul", "", "checks");
+          for (const check of step.controles) {
+            const row = el("li", check.nom);
+            const result = el("span", check.ok ? "OK" : "ÉCHEC", "status mono");
+            result.dataset.state = check.ok ? "fait" : "echec";
+            row.append(result);
+            list.append(row);
+          }
+          if (list.childElementCount) section.append(list);
+          else section.append(el("p", data.demo ? "État saisi à la main" : "Aucun contrôle dans le relevé", "muted"));
+        }
+        $("object-stages").append(section);
+      }
+    }
+
+    function open(item, trigger) {
+      opener?.classList.remove("selected");
+      opener?.setAttribute("aria-expanded", "false");
+      opened = item;
+      opener = trigger;
+      trigger.classList.add("selected");
+      trigger.setAttribute("aria-expanded", "true");
+      $("panel").hidden = false;
+      renderPanel();
+      highlight();
+      $("close").focus();
+    }
+
+    function close(restoreFocus = true) {
+      if (!opened) return;
+      $("panel").hidden = true;
+      opener.classList.remove("selected");
+      opener.setAttribute("aria-expanded", "false");
+      if (restoreFocus && !opener.hidden) opener.focus();
+      opened = opener = null;
+      highlight();
+    }
+
+    const services = new Map();
+    for (const [id, name] of [["E6", "fichiers"], ["E8", "poste-test"], ["E10", "dc02"], ["E17", "Documentation"]]) {
+      const existing = document.querySelector(`[data-service="${id}"]`);
+      const button = existing || el("button", name, "badge mono");
+      button.type = "button";
+      button.dataset.service = id;
+      button.setAttribute("aria-controls", "panel");
+      button.setAttribute("aria-expanded", "false");
+      button.addEventListener("click", () => open({ nom: name, type: "Infrastructure", etape: id, attributs: {} }, button));
+      services.set(id, button);
+    }
+
+    function paintGraph() {
+      for (const [id, point] of positions) nodes.get(id).node.setAttribute("transform", `translate(${point.x} ${point.y})`);
+      for (const { from, to, path } of edges) {
+        const a = positions.get(from.id), b = positions.get(to.id);
+        const mid = a.y + (b.y - a.y) / 2;
+        path.setAttribute("d", `M${a.x} ${a.y} C${a.x} ${mid} ${b.x} ${mid} ${b.x} ${b.y}`);
+      }
+    }
+
+    function layout(animate = false) {
+      cancelAnimationFrame(graphFrame);
+      const width = Math.max(350, $("graph-wrap").clientWidth);
+      lastSize = width;
+      const edgeX = Math.round(width * .39);
+      const field = $("banks-layer");
+      const background = svg("rect", { x: edgeX, width: width - 2 * edgeX, class: "channel" });
+      field.replaceChildren(background);
+      const target = new Map();
+      const starts = [0, edgeX, width - edgeX];
+      const widths = [edgeX, width - 2 * edgeX, edgeX];
+      let y = 0;
+      for (const { label, items } of laneItems) {
+        const zones = [[], [], []];
+        for (const item of items) {
+          const verdict = state(item.etape);
+          const reviewed = item.privileged && isDone("E9");
+          zones[verdict === "fait" ? 2 : verdict === "echec" ? 1 : 0].push(item);
+          const { node, review } = nodes.get(item.id);
+          node.dataset.state = verdict;
+          node.setAttribute("aria-label", `${item.nom} · ${kinds[item.type]} · ${labels[verdict]}${reviewed ? " · revu" : ""}`);
+          review.style.display = reviewed ? "" : "none";
+        }
+        const perRow = widths.map(w => Math.max(1, Math.floor((w - 14) / 24)));
+        const baselineRows = Math.max(1, Math.ceil(items.length / perRow[0]));
+        const rows = Math.max(baselineRows, Math.ceil(zones[1].length / perRow[1]));
+        const height = 60 + (rows - 1) * 24;
+        const title = svg("text", { x: width / 2, y: y + 19, class: "lane-label", "text-anchor": "middle" });
+        title.textContent = label;
+        field.append(title);
+        const count = svg("text", { x: width / 2, y: y + height - 7, class: "lane-count", "text-anchor": "middle" });
+        count.textContent = `${zones[2].length}/${items.length}`;
+        field.append(count);
+        zones.forEach((zone, side) => {
+          const columns = perRow[side];
+          zone.forEach((item, index) => {
+            const col = index % columns;
+            const row = Math.floor(index / columns);
+            const rowCount = Math.min(columns, zone.length - row * columns);
+            const x = starts[side] + widths[side] / 2 + (col - (rowCount - 1) / 2) * 24;
+            target.set(item.id, { x, y: y + 36 + row * 24 });
+          });
+        });
+        y += height;
+        field.append(svg("line", { x1: 0, x2: width, y1: y, y2: y, class: "lane-rule" }));
+      }
+      const retired = isDone("E16");
+      if (isDone("E13") && !retired) field.append(svg("rect", { width: edgeX, height: y, class: "left-tint" }));
+      if (retired) {
+        background.setAttribute("x", 0);
+        background.setAttribute("width", width - edgeX);
+      }
+      for (const x of retired ? [width - edgeX] : [edgeX, width - edgeX]) {
+        field.append(svg("line", { x1: x, x2: x, y1: 0, y2: y, class: "bank-edge" }));
+      }
+      background.setAttribute("height", y);
+      $("graph").setAttribute("viewBox", `0 0 ${width} ${y}`);
+      for (const { to, path } of edges) path.dataset.state = state(to.etape);
+      const before = new Map(positions);
+      if (!animate || motion.matches || !before.size) {
+        for (const [id, point] of target) positions.set(id, point);
+        paintGraph();
+        return;
+      }
+      const start = performance.now();
+      function frame(now) {
+        const progress = 1 - (1 - Math.min(1, Math.max(0, now - start) / 620)) ** 3;
+        for (const [id, end] of target) {
+          const origin = before.get(id);
+          positions.set(id, { x: origin.x + (end.x - origin.x) * progress, y: origin.y + (end.y - origin.y) * progress });
+        }
+        paintGraph();
+        if (progress < 1) graphFrame = requestAnimationFrame(frame);
+      }
+      graphFrame = requestAnimationFrame(frame);
+    }
+
+    function finale() {
+      const phase = isDone("E14") ? "E14" : isDone("E11") ? "E11" : "";
+      const ready = phase && isDone("E1") && isDone("E7");
+      $("finale").hidden = !phase;
+      $("finale-label").textContent = phase ? `Lundi matin · ${phase === "E14" ? "après l’arrêt" : "avant l’arrêt"}` : "Lundi matin";
+      const next = ready ? phase : "";
+      if (next === litPhase) return;
+      litPhase = next;
+      cancelAnimationFrame(pulseFrame);
+      $("pulses").replaceChildren();
+      for (const { path } of edges) path.classList.remove("lit");
+      for (const { node } of nodes.values()) node.classList.remove("lit");
+      if (!ready) return;
+      function light(route) {
+        for (const edge of route.edges) {
+          edge.path.classList.add("lit");
+          nodes.get(edge.to.id).node.classList.add("lit");
+        }
+      }
+      if (motion.matches) {
+        routes.forEach(light);
+        return;
+      }
+      const starts = new Map();
+      const pulses = routes.map(route => {
+        if (!starts.has(route.user)) starts.set(route.user, starts.size * 125);
+        const dot = svg("circle", { r: 3, class: "pulse", visibility: "hidden" });
+        $("pulses").append(dot);
+        return { route, dot, delay: starts.get(route.user) };
+      });
+      const start = performance.now();
+      function frame(now) {
+        let alive = false;
+        for (const { route, dot, delay } of pulses) {
+          const time = (now - start - delay) / 440;
+          if (time >= route.edges.length) {
+            if (dot.isConnected) { light(route); dot.remove(); }
+            continue;
+          }
+          alive = true;
+          if (time < 0) continue;
+          const index = Math.floor(time);
+          const path = route.edges[index].path;
+          const point = path.getPointAtLength(path.getTotalLength() * (time - index));
+          dot.setAttribute("cx", point.x);
+          dot.setAttribute("cy", point.y);
+          dot.setAttribute("visibility", "visible");
+        }
+        if (alive) pulseFrame = requestAnimationFrame(frame);
+      }
+      pulseFrame = requestAnimationFrame(frame);
+    }
+
+    const stepButtons = new Map();
+    for (const step of ordered) {
+      const button = el("button", step.id);
+      button.type = "button";
+      button.addEventListener("click", () => seek(stepIndex.get(step.id)));
+      stepButtons.set(step.id, button);
+      $("steps").append(button);
+    }
+    const range = $("cursor");
+    range.max = ordered.length;
+    range.addEventListener("input", () => seek(Number(range.value)));
+
+    function render(animate = false) {
+      const selected = pending ? stepById.get(pending) : ordered[cursor - 1];
+      $("step-title").textContent = selected ? `${selected.id} · ${selected.titre}` : "Départ";
+      $("step-meta").dataset.state = selected ? state(selected.id) : "a faire";
+      $("step-meta").textContent = selected ? `${selected.agent} · ${labels[state(selected.id)]}` : "Avant la migration";
+      range.value = cursor;
+      range.setAttribute("aria-valuetext", $("step-title").textContent);
+      for (const step of data.etapes) {
+        const button = stepButtons.get(step.id);
+        const verdict = state(step.id);
+        button.dataset.state = verdict;
+        button.title = `${step.id} · ${step.titre} · ${labels[verdict]}`;
+        button.setAttribute("aria-label", button.title);
+        if (step === selected) button.setAttribute("aria-current", "step");
+        else button.removeAttribute("aria-current");
+      }
+      const blocked = data.etapes.some(step => state(step.id) === "echec");
+      $("rollback-label").hidden = !blocked;
+      for (const [id, button] of services) {
+        const verdict = state(id);
+        const node = id === "E6" || id === "E8";
+        button.hidden = !(verdict === "fait" || (node && verdict === "echec"));
+        button.dataset.state = verdict;
+        const bank = verdict === "echec" ? $("rollback") : $("target-nodes");
+        if (button.parentNode !== bank) bank.append(button);
+      }
+      if (opener?.hidden) close(false);
+      const off = isDone("E13"), retired = isDone("E16");
+      $("dc01").style.visibility = retired ? "hidden" : "";
+      $("dc01").dataset.power = off ? "off" : "on";
+      $("power").hidden = !off;
+      if (retired !== wasRetired) {
+        const oldNotice = $("retired");
+        if (oldNotice) oldNotice.remove();
+        if (retired) {
+          const notice = el("span", "DC01 retiré", "badge");
+          notice.id = "retired";
+          $("target-nodes").append(notice);
+        }
+        wasRetired = retired;
+      }
+      const total = data.objets.filter(item => isDone(item.etape)).length;
+      $("counter").replaceChildren(el("strong", String(total)), document.createTextNode(` objets sur ${data.objets.length} ont traversé, vérifiés`));
+      $("review-legend").hidden = !isDone("E9");
+      layout(animate);
+      renderPanel();
+      highlight();
+      finale();
+    }
+
+    function stop() {
+      clearTimeout(replayTimer);
+      playing = false;
+      pending = null;
+      $("replay-label").textContent = "Rejouer";
+    }
+
+    function seek(index) {
+      stop();
+      cursor = index;
+      render();
+    }
+
+    $("close").addEventListener("click", () => close());
+    document.addEventListener("keydown", event => { if (event.key === "Escape" && opened) close(); });
+    $("replay").addEventListener("click", () => {
+      if (playing) { seek(cursor); return; }
+      if (motion.matches) { seek(current); return; }
+      playing = true;
+      cursor = 0;
+      $("replay-label").textContent = "Arrêter";
+      render();
+      const interval = 30000 / checkpoints.length;
+      let replayIndex = 0;
+      function next() {
+        const step = checkpoints[replayIndex];
+        pending = step.id;
+        render();
+        replayTimer = setTimeout(() => {
+          cursor = stepIndex.get(step.id);
+          replayIndex += 1;
+          pending = null;
+          if (cursor === current) stop();
+          render(true);
+          if (playing) replayTimer = setTimeout(next, interval - Math.min(720, interval / 2));
+        }, Math.min(720, interval / 2));
+      }
+      replayTimer = setTimeout(next, interval - Math.min(720, interval / 2));
+    });
+    motion.addEventListener("change", () => {
+      if (motion.matches && playing) seek(current);
+      layout();
+      litPhase = "";
+      finale();
+    });
+    $("replay").disabled = !current;
+    $("domain").textContent = data.domaine.nom || "";
+    $("domain").title = Object.values(data.domaine.niveaux).join(" · ");
+    $("source").textContent = `${data.demo ? "Démonstration" : "Données réelles"} · ${data.source}`;
+    $("source").title = new Date(data.genere_le).toLocaleString("fr-FR");
+    $("demo").hidden = !data.demo;
+    $("board").hidden = $("timeline").hidden = false;
+    render();
+    new ResizeObserver(() => {
+      const width = Math.max(350, $("graph-wrap").clientWidth);
+      if (lastSize !== width) layout();
+    }).observe($("graph-wrap"));
+  })();
+  </script>
+</body>
+</html>
