@@ -13,6 +13,7 @@ import construction
 import executer
 import redaction
 from runner import Runner
+from common import noms
 
 
 class E17Test(unittest.TestCase):
@@ -59,10 +60,10 @@ class E17Test(unittest.TestCase):
             "sudo -n podman ps --format json": json.dumps([
                 {"Names": [name], "State": "running", "Image": "image-" + name}
                 for name in (*redaction.SERVICES, "hors-labo")]),
-            "sudo -n podman network inspect n9la-src": self.network,
+            f"sudo -n podman network inspect {noms.NETWORK}": self.network,
             "sudo -n podman exec dc02 samba-tool fsmo show": "\n".join(
                 f"{role} owner: CN=NTDS Settings,CN=DC02,DC=pme" for role in construction.FSMO_ROLES),
-            "virsh -c qemu:///system domstate n9la-dc01": "shut off",
+            f"virsh -c qemu:///system domstate {noms.VM}": "shut off",
             "sudo -n nft list ruleset": '''table inet filter {
 chain forward {
 iifname "tailscale0" accept

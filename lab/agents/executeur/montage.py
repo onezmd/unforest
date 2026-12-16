@@ -12,9 +12,10 @@ from fichiers import container_info, container_memory, ensure_image, owned_conta
 from politiques import INVENTORY, SYSVOL
 from runner import write_artifact
 from samba import DC02, PODMAN
+from common import noms
 
 NAME, IP = "poste-test", "10.50.0.31"
-IMAGE = "n9la/poste-test"
+IMAGE = noms.IMAGE_POSTE
 IMAGE_DIR = Path(__file__).resolve().parents[2] / "target" / NAME
 MEMORY = 256 * 1024**2
 REALM = DOMAIN.upper()

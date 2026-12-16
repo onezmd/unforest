@@ -3,8 +3,8 @@
 Run the executor on the Fedora lab host with the lab virtual environment, the current architect approval and passwordless access to the lab commands.
 
 ```bash
-cd ~/n9la/lab
-source ~/.config/n9la/labo.env
+cd unforest/lab
+source ~/.config/unforest/labo.env
 .venv/bin/python agents/executeur/executer.py --etat
 .venv/bin/python agents/executeur/executer.py --etape E1
 .venv/bin/python agents/executeur/executer.py --etape E2
@@ -30,7 +30,7 @@ E2 writes `restaurer.sh` with mode `0700` and runs `bash -n` on it. During a rec
 
 ## File server and share migration
 
-- E6 checks DC02 replication and probes `10.50.0.30` with host `ping` and `arping` on `virbr-n9la-src`. It creates or resumes the rootful `fichiers` container on `n9la-src` with a 512 MiB limit. It seeds a missing `smb.conf` from `lab/target/fichiers`, saves an existing configuration as `smb.conf.avant-E6`, and sets `winbind expand groups = 1` for the NSS member lookup. `--refaire` leaves the domain when joined and replaces the container with its data mounts retained.
+- E6 checks DC02 replication and probes `10.50.0.30` with host `ping` and `arping` on `virbr-unforest-src`. It creates or resumes the rootful `fichiers` container on `unforest-src` with a 512 MiB limit. It seeds a missing `smb.conf` from `lab/target/fichiers`, saves an existing configuration as `smb.conf.avant-E6`, and sets `winbind expand groups = 1` for the NSS member lookup. `--refaire` leaves the domain when joined and replaces the container with its data mounts retained.
 - E7 reads `agents/inventaire/out/inventaire.json`, reads fresh SHA-256 hashes on DC01, and verifies a temporary `mget` copy before changing the target shares. It sets the share ACLs and protected root DACLs, then writes files to the target over SMB so they inherit the root permissions. The final checks compare five files totaling 130 bytes and exercise visibility and access with both lab accounts.
 - To roll back E7, restore `/srv/labo/fichiers/etc/smb.conf.avant-E7` over `smb.conf` to remove the five share sections and reload with `sudo -n podman exec fichiers smbcontrol smbd reload-config`. Empty the contents of `/srv/labo/fichiers/partages` on the host. The original DC01 shares remain intact.
 
@@ -42,7 +42,7 @@ E2 writes `restaurer.sh` with mode `0700` and runs `bash -n` on it. During a rec
 4. `wbinfo -g` lists one group per line, optionally prefixed `PME\`.
 5. With `winbind use default domain = no` and expansion enabled, `getent group 'PME\Direction'` returns a `name:password:gid:members` row with a populated member field.
 6. `smbclient -g -L //10.50.0.30` exits successfully and lists SMB disk shares in `Disk|Name|Comment` rows. The access checks expect `-c ls` to exit nonzero with `NT_STATUS_ACCESS_DENIED` for `julien.morel` on Compta.
-7. Podman exposes the network IP and MAC in `NetworkSettings.Networks[n9la-src]` and `.HostConfig.Memory` in bytes. Host iputils `arping -D` exits zero with no duplicate reply. The active-address probe reads `reply from IP [MAC]` rows.
+7. Podman exposes the network IP and MAC in `NetworkSettings.Networks[unforest-src]` and `.HostConfig.Memory` in bytes. Host iputils `arping -D` exits zero with no duplicate reply. The active-address probe reads `reply from IP [MAC]` rows.
 8. The authenticated `samba-tool dns query ... fichiers A` prints existing values as `A: IP ...`. For a missing record it reports `WERR_DNS_ERROR_NAME_DOES_NOT_EXIST`, `WERR_DNS_ERROR_RECORD_DOES_NOT_EXIST`, or a successful reply with `Records=0`.
 
 ## Linux department drives
@@ -134,10 +134,10 @@ Before running E13, save the manager's approval in `lab/agents/executeur/decisio
 ```
 
 - A missing or invalid file or a `no-go` decision stops the run before any lab command. E13 verifies the E12 `avant-arret` snapshot, that DC01 and the three containers are running, that dc02 holds all seven FSMO roles, and that inbound replication is healthy. It then reads `/etc/resolv.conf` and Samba's effective `dns forwarder` on dc02 using `testparm`. If either lists `10.50.0.10`, E13 reports where it found the dependency and stops before shutdown or account creation. It also checks that E11's temporary account names are available. For `--refaire`, start DC01 first. A rejected rerun before shutdown reports failure and preserves a previously completed E13 in `etat.json` for `lab/demarrer-labo.sh`.
-- E13 requests a graceful shutdown of `n9la-dc01` through WinRM, with ACPI as a fallback, and polls libvirt every five seconds for up to five minutes. It creates one test account per department on dc02. From `poste-test`, each round asks dc02 for the two host A records and the LDAP and Kerberos SRV records. Each account obtains a new Kerberos ticket, lists its own share and `Commun`, and must receive `NT_STATUS_ACCESS_DENIED` on another department's share. Its authenticated SMB share listing must include its own share and `Commun`. E13 destroys the ticket caches, reads `julien.morel` on dc02 and checks the `fichiers` machine trust with `wbinfo -t`. Remaining DC01 SRV records, failed inbound replication partitions and unreadable replication status are observations. E13 reads `drs showrepl` as JSON first and falls back to text. E16 handles DNS cleanup.
+- E13 requests a graceful shutdown of `unforest-dc01` through WinRM, with ACPI as a fallback, and polls libvirt every five seconds for up to five minutes. It creates one test account per department on dc02. From `poste-test`, each round asks dc02 for the two host A records and the LDAP and Kerberos SRV records. Each account obtains a new Kerberos ticket, lists its own share and `Commun`, and must receive `NT_STATUS_ACCESS_DENIED` on another department's share. Its authenticated SMB share listing must include its own share and `Commun`. E13 destroys the ticket caches, reads `julien.morel` on dc02 and checks the `fichiers` machine trust with `wbinfo -t`. Remaining DC01 SRV records, failed inbound replication partitions and unreadable replication status are observations. E13 reads `drs showrepl` as JSON first and falls back to text. E16 handles DNS cleanup.
 - Rounds start after shutdown and account setup, then repeat every five minutes and at the end of the agreed period. E13 deletes the temporary accounts and verifies their absence. `out/E13/observation.json` and `observation.md` record the rounds, and `compte-rendu-arret.md` summarizes a successful trial. DC01 stays off after success.
-- A shutdown timeout or a failed check during the trial triggers `virsh start n9la-dc01`. E13 waits up to 600 seconds for WinRM on `10.50.0.10:5985`, then uses a 120-second window to force replication and check inbound replication on dc02. For each of the five naming contexts (domain, configuration, schema, DomainDnsZones and ForestDnsZones), dc02 pulls from DC01 with authenticated `samba-tool drs replicate`. DC01 pulls from dc02 with `repadmin /replicate /force` in one WinRM script per attempt. E13 retries unsuccessful requests in the same window and reports the outcome for each partition and direction, including WinRM errors. The inbound check on dc02 determines whether replication recovered. The trial reports failure even if recovery succeeds.
-- To restart DC01 after a successful trial, run `virsh -c qemu:///system start n9la-dc01` and then `lab/demarrer-labo.sh`. Check inbound replication on dc02 manually, since the startup script skips the DC01 checks when E13 is marked complete. If there is damage, the operator can verify the E12 backups using the matching `restaurer.sh --verifier` and run `restaurer.sh` manually to revert the `avant-arret` snapshot and restore the data from that backup.
+- A shutdown timeout or a failed check during the trial triggers `virsh start unforest-dc01`. E13 waits up to 600 seconds for WinRM on `10.50.0.10:5985`, then uses a 120-second window to force replication and check inbound replication on dc02. For each of the five naming contexts (domain, configuration, schema, DomainDnsZones and ForestDnsZones), dc02 pulls from DC01 with authenticated `samba-tool drs replicate`. DC01 pulls from dc02 with `repadmin /replicate /force` in one WinRM script per attempt. E13 retries unsuccessful requests in the same window and reports the outcome for each partition and direction, including WinRM errors. The inbound check on dc02 determines whether replication recovered. The trial reports failure even if recovery succeeds.
+- To restart DC01 after a successful trial, run `virsh -c qemu:///system start unforest-dc01` and then `lab/demarrer-labo.sh`. Check inbound replication on dc02 manually, since the startup script skips the DC01 checks when E13 is marked complete. If there is damage, the operator can verify the E12 backups using the matching `restaurer.sh --verifier` and run `restaurer.sh` manually to revert the `avant-arret` snapshot and restore the data from that backup.
 
 ## E14 tests with DC01 off and final security review
 
@@ -146,7 +146,7 @@ Before running E13, save the manager's approval in `lab/agents/executeur/decisio
 - References to DC01 in active Samba, Kerberos, resolver, hosts or client mount files fail the review. The historical path in SYSVOL's `Drives.xml` is exempt. E14 checks E10's Samba parameters, required SMB signing and rejection of unsigned LDAP binds without changing settings.
 - E14 compares nft rules with the latest E12 backup, ignoring warning lines and packet and byte counts. Differences are observations. A missing or unreadable backup fails the check.
 - `out/E14/` contains `matrice-acces.json`, `matrice-acces.md`, `dependances-dc01.json`, `dependances-dc01.md` and `revue-securite.md`. Only changed rules produce `nft-differences.txt`.
-- E14 never restarts DC01, even on failure. The operator decides whether to roll back. Only if a user-facing service is broken, run `virsh -c qemu:///system start n9la-dc01` and then `lab/demarrer-labo.sh`.
+- E14 never restarts DC01, even on failure. The operator decides whether to roll back. Only if a user-facing service is broken, run `virsh -c qemu:///system start unforest-dc01` and then `lab/demarrer-labo.sh`.
 
 ## E15 snapshot before removing DC01
 

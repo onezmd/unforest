@@ -1,6 +1,10 @@
 # PME Dupont source lab
 
-The Fedora 45 host runs `n9la-dc01` on `qemu:///system` with 2 vCPUs, 2560 MiB of RAM, a SATA qcow2 disk and an `e1000e` NIC. The isolated `n9la-src` network has no DHCP, DNS forwarding or Internet route. Fedora is `10.50.0.1`, and DC01 is `10.50.0.10/24` with gateway `10.50.0.1` and local DNS at `127.0.0.1`.
+The Fedora 45 host runs `unforest-dc01` on `qemu:///system` with 2 vCPUs, 2560 MiB of RAM, a SATA qcow2 disk and an `e1000e` NIC. The isolated `unforest-src` network has no DHCP, DNS forwarding or Internet route. Fedora is `10.50.0.1`, and DC01 is `10.50.0.10/24` with gateway `10.50.0.1` and local DNS at `127.0.0.1`.
+
+## Names
+
+Host resources are named after a prefix, `unforest` by default: VM `unforest-dc01`, network `unforest-src` (bridge `virbr-unforest-src`), images `unforest/…`, configuration in `~/.config/unforest/`. A lab built under another prefix keeps it with a one-line `lab/.prefix` file (not versioned) or the `UNFOREST_PREFIX` variable; Bash scripts read `noms.sh`, Python reads `agents/common/noms.py`.
 
 ## Prepare the host
 
@@ -56,13 +60,13 @@ cd unforest/lab
 
 | Step | Estimated time on the i5 host | How to tell it worked |
 | --- | --- | --- |
-| `build-media.sh` | Under 1 minute | `n9la-seed.iso` exists with mode `0600`. The ISO contains the rendered answer file and three PowerShell scripts. |
-| `create-vm.sh` | Under 1 minute to launch, then 15–45 minutes for Windows and first-logon setup | `virsh -c qemu:///system domstate n9la-dc01` reports `running`, then TCP 5985 becomes reachable. |
+| `build-media.sh` | Under 1 minute | `unforest-seed.iso` exists with mode `0600`. The ISO contains the rendered answer file and three PowerShell scripts. |
+| `create-vm.sh` | Under 1 minute to launch, then 15–45 minutes for Windows and first-logon setup | `virsh -c qemu:///system domstate unforest-dc01` reports `running`, then TCP 5985 becomes reachable. |
 | `run-remote.sh promote-dc.ps1` | 5–15 minutes after WinRM is ready, including reboot | `dig @10.50.0.10 +short SRV _ldap._tcp.pme.lan` returns `dc01.pme.lan.` on port 389. |
-| `run-remote.sh populate.ps1` | 1–5 minutes after the DC is ready | The script reports `C:\n9la\source-summary.json`. |
+| `run-remote.sh populate.ps1` | 1–5 minutes after the DC is ready | The script reports `C:\unforest\source-summary.json`. |
 | `verify.sh` | Under 1 minute | All checks print `PASS` and the exit code is zero. |
 
-Windows Setup wipes guest disk 0 and uses a BIOS/MBR layout with an active NTFS system partition and a Windows partition. This keeps the layout simple and works with SeaBIOS without an EFI partition or variable store. A blank disk falls through to the installer CD. After Setup writes the MBR, the installed disk boots first. Both CDs stay attached for first logon. If Setup stalls, get the localhost-only VNC display with `virsh -c qemu:///system vncdisplay n9la-dc01` and check `C:\Windows\Panther\setuperr.log` or `C:\n9la\bootstrap.log` once available.
+Windows Setup wipes guest disk 0 and uses a BIOS/MBR layout with an active NTFS system partition and a Windows partition. This keeps the layout simple and works with SeaBIOS without an EFI partition or variable store. A blank disk falls through to the installer CD. After Setup writes the MBR, the installed disk boots first. Both CDs stay attached for first logon. If Setup stalls, get the localhost-only VNC display with `virsh -c qemu:///system vncdisplay unforest-dc01` and check `C:\Windows\Panther\setuperr.log` or `C:\unforest\bootstrap.log` once available.
 
 First logon uses the built-in Administrator once to configure networking and WinRM. The bootstrap permits WinRM over HTTP on TCP 5985 only from Fedora's `10.50.0.1` and disables Basic authentication and unencrypted WinRM messages. `run-remote.sh` uses pywinrm from `lab/.venv` with NTLM message encryption to upload each script, verify its SHA-256 and run it with Windows PowerShell. DSRM and user passwords travel on standard input inside the encrypted session. If `LAB_ADMIN_PASSWORD` is unset, the runner prompts for it.
 
@@ -72,18 +76,18 @@ Promotion uses `Win2012R2` for both domain and forest levels to allow a later Sa
 
 Host checks cover the running VM, ICMP, AD DNS, an LDAP bind as `julien.morel`, SMB share enumeration and the expected access to `Commun` and `Commercial` with denial on `Compta`. The LDAP simple bind is confined to this isolated lab. `verify.sh` exits nonzero on any failure.
 
-On DC01, use `Get-Content C:\n9la\source-summary.json -Raw` to read the inventory baseline. `Get-ADDefaultDomainPasswordPolicy` should show minimum length 12 and lockout threshold 5. The password policy GPO is linked at the domain root with highest precedence because domain account policies apply there. The drive map links to the four department OUs and uses membership targeting to map `P:` to the correct share. The banner links to `Ordinateurs` and `Domain Controllers`. The accounting removable-storage restriction is a user policy linked to `Comptabilite`. To exercise client-side processing later, join a Windows test client, move its computer account to `Ordinateurs`, sign in as a department user and check `gpresult /r` and `net use P:`. Use an accounting account to check removable-storage denial. [Microsoft account policy scope](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/account-policies)
+On DC01, use `Get-Content C:\unforest\source-summary.json -Raw` to read the inventory baseline. `Get-ADDefaultDomainPasswordPolicy` should show minimum length 12 and lockout threshold 5. The password policy GPO is linked at the domain root with highest precedence because domain account policies apply there. The drive map links to the four department OUs and uses membership targeting to map `P:` to the correct share. The banner links to `Ordinateurs` and `Domain Controllers`. The accounting removable-storage restriction is a user policy linked to `Comptabilite`. To exercise client-side processing later, join a Windows test client, move its computer account to `Ordinateurs`, sign in as a department user and check `gpresult /r` and `net use P:`. Use an accounting account to check removable-storage denial. [Microsoft account policy scope](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/account-policies)
 
 Populate can run again after an interrupted deployment. It keeps existing enabled users' passwords and seed files and reapplies lab permissions. `create-vm.sh --force` destroys and recreates the source guest and its disk. It preserves the isolated network definition.
 
 The seed ISO contains the Administrator password in plaintext. Keep both copies private. Once verification passes, eject the seed and remove the two generated copies.
 
 ```bash
-seed_cd=$(virsh -c qemu:///system domblklist n9la-dc01 --details |
-    awk '$2 == "cdrom" && $4 == "/srv/labo/n9la-seed.iso" { print $3 }')
+seed_cd=$(virsh -c qemu:///system domblklist unforest-dc01 --details |
+    awk '$2 == "cdrom" && $4 == "/srv/labo/unforest-seed.iso" { print $3 }')
 if [[ -n $seed_cd ]]; then
-    virsh -c qemu:///system change-media n9la-dc01 "$seed_cd" --eject --live --config &&
-        sudo rm -- /srv/labo/n9la-seed.iso && rm -- ./n9la-seed.iso
+    virsh -c qemu:///system change-media unforest-dc01 "$seed_cd" --eject --live --config &&
+        sudo rm -- /srv/labo/unforest-seed.iso && rm -- ./unforest-seed.iso
 fi
 ```
 

@@ -202,7 +202,7 @@ class FilesTests(unittest.TestCase):
         self.assertFalse(fichiers.same_dacl(source, ACL.replace("0x1301bf", "FA")))
 
     def test_e7_migrates_all_shares_and_checks_access(self):
-        stage = "/tmp/n9la-shares.abcd1234"
+        stage = "/tmp/unforest-shares.abcd1234"
         inventory, files, sids = [], [], {}
         for index, (name, group) in enumerate(fichiers.GROUPS.items(), 1):
             inventory.append({"name": name, "path": rf"C:\Partages\{name}", "folderEnumerationMode": "AccessBased",

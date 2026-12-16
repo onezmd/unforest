@@ -10,8 +10,8 @@ missing dependency; dependencies form a cycle; a step has no tool, verification 
 outside 10.50.0.0/24, reserved or reused; new services exceed the RAM budget (2048 MB).
 
 ```bash
-cd ~/n9la/lab
-source ~/.config/n9la/claude.env
+cd unforest/lab
+source ~/.config/unforest/claude.env
 python3 agents/architecte/architecte.py             # writes out/plan-cible.{json,md}, status a_valider
 python3 agents/architecte/architecte.py --approuver <name>
 ```

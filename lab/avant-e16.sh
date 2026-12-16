@@ -2,10 +2,11 @@
 # Exact rollback point before E16: cold copy of dc02 and fichiers plus restaurer.sh [--verifier]. DC01 stays off.
 set -euo pipefail
 export LC_ALL=C
+source "$(dirname -- "${BASH_SOURCE[0]}")/noms.sh"
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 D=/srv/labo/sauvegardes/avant-E16-$stamp
 sudo mkdir -m 700 "$D"
-[[ $(sudo env LC_ALL=C virsh -c qemu:///system domstate n9la-dc01) == "shut off" ]] || { echo "DC01 must be off" >&2; exit 1; }
+[[ $(sudo env LC_ALL=C virsh -c qemu:///system domstate "$LAB_VM") == "shut off" ]] || { echo "DC01 must be off" >&2; exit 1; }
 echo "Stopping fichiers then dc02 (cold copy)..."
 sudo podman stop -t 20 fichiers dc02 >/dev/null
 for c in dc02 fichiers; do

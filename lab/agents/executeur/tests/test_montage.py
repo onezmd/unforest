@@ -15,6 +15,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parent / "inventaire")]
 from inventaire import extract_inventory  # noqa: E402
 import montage  # noqa: E402
 from runner import Runner  # noqa: E402
+from common import noms
 
 FIXTURE = HERE.parent / "inventaire" / "tests" / "fixtures" / "pme-dupont.txt"
 SOURCE_DRIVES = r"""<?xml version="1.0" encoding="utf-8"?>
@@ -254,7 +255,7 @@ class RunbookTests(unittest.TestCase):
         removed = next(argv for argv in args if "rm" in argv)
         self.assertLess(args.index(removed), args.index(created))
         for option, value in (("--name", "poste-test"), ("--memory", "256m"), ("--dns", "10.50.0.20"),
-                              ("--ip", "10.50.0.31"), ("--network", "n9la-src")):
+                              ("--ip", "10.50.0.31"), ("--network", noms.NETWORK)):
             self.assertEqual(created[created.index(option) + 1], value)
         self.assertNotIn("--privileged", created)
         self.assertTrue(any("Montage CIFS réel non testé" in check["detail"] for check in self.runner.checks))

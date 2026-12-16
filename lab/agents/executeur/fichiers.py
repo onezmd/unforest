@@ -9,13 +9,14 @@ import time
 
 from common.dc01 import run_ps_in_memory
 from samba import ADMIN, DC01, DC02, PODMAN, inbound_dc02, samba_tool
+from common import noms
 
 HERE = Path(__file__).resolve().parent
 INVENTORY = HERE.parent / "inventaire" / "out" / "inventaire.json"
 IMAGE_DIR = HERE.parents[1] / "target" / "fichiers"
-IMAGE = "n9la/samba-fichiers"
+IMAGE = noms.IMAGE_FICHIERS
 NAME, IP, DOMAIN = "fichiers", "10.50.0.30", "pme.lan"
-NETWORK, BRIDGE = "n9la-src", "virbr-n9la-src"
+NETWORK, BRIDGE = noms.NETWORK, noms.BRIDGE
 DATA = "/srv/labo/fichiers"
 MOUNTS = {"etc": "/etc/samba", "lib": "/var/lib/samba", "partages": "/srv/partages"}
 CONF = "/etc/samba/smb.conf"
@@ -452,8 +453,8 @@ def run_e7(runner, *, refaire):
     if not all("P" in acl[2:].partition("(")[0] for acl in acls.values()):
         raise ValueError("Chaque DACL source doit avoir l’héritage désactivé (P).")
 
-    stage = in_container(runner, "mktemp", "-d", "/tmp/n9la-shares.XXXXXXXX").stdout.strip()
-    if not re.fullmatch(r"/tmp/n9la-shares\.[a-zA-Z0-9]{8}", stage):
+    stage = in_container(runner, "mktemp", "-d", "/tmp/unforest-shares.XXXXXXXX").stdout.strip()
+    if not re.fullmatch(r"/tmp/unforest-shares\.[a-zA-Z0-9]{8}", stage):
         raise RuntimeError("Répertoire temporaire de migration inattendu.")
     try:
         migrated = migrate_shares(runner, stage, source, acls, sids, domain_sid)

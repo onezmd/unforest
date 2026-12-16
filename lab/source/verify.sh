@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export LC_ALL=C
+source "$(dirname -- "${BASH_SOURCE[0]}")/../noms.sh"
 
 ip=10.50.0.10
 account=julien.morel
@@ -8,10 +9,10 @@ failed=0
 pass() { printf 'PASS %s\n' "$*"; }
 fail() { printf 'FAIL %s\n' "$*" >&2; failed=1; }
 
-if [[ $(virsh -c qemu:///system domstate n9la-dc01) == running ]]; then
-    pass 'n9la-dc01 is running'
+if [[ $(virsh -c qemu:///system domstate "$LAB_VM") == running ]]; then
+    pass "$LAB_VM is running"
 else
-    fail 'n9la-dc01 is running'
+    fail "$LAB_VM is running"
 fi
 if ping -c 2 -W 2 "$ip" >/dev/null; then pass "Ping $ip"; else fail "Ping $ip"; fi
 

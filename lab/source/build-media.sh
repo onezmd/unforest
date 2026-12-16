@@ -2,7 +2,8 @@
 set -euo pipefail
 
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-iso="$src/../n9la-seed.iso"
+source "$src/../noms.sh"
+iso="$src/../$UNFOREST_PREFIX-seed.iso"
 umask 077
 export LC_ALL=C
 

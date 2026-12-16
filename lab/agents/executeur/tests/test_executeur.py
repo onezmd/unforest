@@ -15,6 +15,7 @@ import construction
 import retour_arriere
 from runner import Runner
 from samba import CONTEXTS, compare_dns, dns_zone_records, inbound_dc02, parse_dns, parse_drs_text, replication_status
+from common import noms
 
 
 SECRET = "test-password-'$\"-only"
@@ -408,7 +409,7 @@ class ChecksTest(OfflineTest):
         self.assertEqual(installed["nft-ruleset.txt"], ("600", "table inet filter {}\n"))
         mode, script = installed["restaurer.sh"]
         self.assertEqual(mode, "700")
-        self.assertIn("snapshot-revert n9la-dc01 avant-fsmo --running", script)
+        self.assertIn(f"snapshot-revert {noms.VM} avant-fsmo --running", script)
         self.assertIn("a" * 64 + "  dc02-data.tar", script)
         self.assertTrue(any(args[2:4] == ["bash", "-n"] for args in commands))
 

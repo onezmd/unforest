@@ -8,6 +8,7 @@ import samba
 import test_revue
 import testeur
 from test_testeur import result
+from common import noms
 
 
 class E16Test(unittest.TestCase):
@@ -25,7 +26,7 @@ class E16Test(unittest.TestCase):
         self.e15.parent.mkdir()
         root = "/srv/donnees/unforest-conservation/E15-test/"
         self.files = [{"chemin": root + "dc02-online.tar.bz2", "sha256": "a" * 64},
-                      {"chemin": root + "n9la-dc01.qcow2", "octets": 11000000000}]
+                      {"chemin": root + f"{noms.VM}.qcow2", "octets": 11000000000}]
         self.e15.write_text(json.dumps({"verdict": "fait", "artefacts": self.files}))
         self.digest = "a" * 64
         self.size = "11000000000"

@@ -629,7 +629,7 @@ $inventory = [ordered]@{
     errors = @()
     meta = [ordered]@{
         collected_at = Format-Utc $collectedAt
-        collector = 'n9la-inventaire'
+        collector = 'unforest-inventaire'
         schema = '1'
         duration_ms = 0
     }

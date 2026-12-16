@@ -217,7 +217,7 @@ $removable = 'HKCU\Software\Policies\Microsoft\Windows\RemovableStorageDevices'
 Set-GPRegistryValue -Guid $removableGpo.Id -Server $server -Key $removable -ValueName Deny_All -Type DWord -Value 1 | Out-Null
 Set-LabGpoLink $removableGpo $ous.Comptabilite
 
-$summaryPath = 'C:\n9la\source-summary.json'
+$summaryPath = 'C:\unforest\source-summary.json'
 $null = New-Item -ItemType Directory -Path (Split-Path -Parent $summaryPath) -Force
 $policy = Get-ADDefaultDomainPasswordPolicy -Identity $root
 $forest = Get-ADForest -Identity 'pme.lan'
