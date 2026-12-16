@@ -29,7 +29,9 @@ class E17Test(unittest.TestCase):
         self.ask = self.enterContext(patch.object(redaction.llm, "ask_claude", return_value=("Bilan court.", {})))
         self.doc = self.out / "E17/document-gerant.md"
         self.dirs = {"E12": "/srv/labo/sauvegardes/E12-b",
-                     "E15": "/srv/donnees/unforest-conservation/E15-a"}
+                     "E15": "/srv/donnees/unforest-conservation/E15-a",
+                     "avant-E16": "/srv/labo/sauvegardes/avant-E16-b"}
+        self.backups = "E12-b\nE12-a\navant-E16-a\navant-E16-b"
         for step in ("E10", "E12", "E14", "E15", "E16"):
             (self.out / step).mkdir(parents=True)
             files = [{"chemin": self.dirs[step] + "/archive", "sha256": "b" * 64}] if step in self.dirs else []
@@ -42,7 +44,12 @@ class E17Test(unittest.TestCase):
                 "approuve_par": "Camille", "date": f"2026-12-1{i}", "decision": "go", "comptes": []}))
         (self.out / "E10/correspondance-gpo.json").write_text(json.dumps([
             {"gpo": "Domaine", "reglage": {"name": setting}, "classement": setting, "detail": "Explication"}
-            for setting in ("équivalent Samba", "sans objet", "écart à traiter")]))
+            for setting in ("équivalent Samba", "sans objet", "écart à traiter")] + [
+            {"gpo": "Contrôleurs", "reglage": {"name": name}, "classement": "écart à traiter", "detail": "Non établi"}
+            for name in ("SeDebugPrivilege", "SeMachineAccountPrivilege", "TicketValidateClient")] + [
+            {"gpo": "Domaine", "reglage": {"name": "SecurityOptions", "value": "<q1:SystemAccessPolicyName>"
+             "ForceLogoffWhenHourExpire</q1:SystemAccessPolicyName>"}, "classement": "écart à traiter",
+             "detail": "Non établi"}]))
         for name in ("E14/revue-securite.md", "E15/conservation.md", "E16/retour-arriere.md", "E16/compte-rendu.md"):
             (self.out / name).write_text("Observation historique secret-fictif")
         self.network = '[{"network_interface":"br-test"}]'
@@ -63,7 +70,7 @@ iifname "br-test" counter packets 12 bytes 456 accept
 ip saddr 10.50.0.0/24 accept
 }
 }''',
-            "sudo -n ls -1 /srv/labo/sauvegardes": "E12-b\nE12-a",
+            "sudo -n ls -1 /srv/labo/sauvegardes": self.backups,
             **{"sudo -n ls -1 " + path: "archive" for path in self.dirs.values()},
         }
         if cmd[0] == "/fake/pandoc":
@@ -80,21 +87,56 @@ ip saddr 10.50.0.0/24 accept
         self.assertEqual(self.runner.artefacts[0]["sha256"], sha256(self.doc.read_bytes()).hexdigest())
         return self.doc.read_text()
 
+    def section(self, doc, heading):
+        return doc.split(heading, 1)[1].split("\n## ", 1)[0]
+
     def test_complete_without_pandoc(self):
+        # An unreviewed GPO setting is reported "à examiner" but is not a failed check.
+        self.assertIn("Bilan court.", self.report())
+
+    def test_sections_and_plain_summary(self):
         doc = self.report()
+        headings = [line for line in doc.splitlines() if line.startswith("## ")]
+        self.assertEqual(headings, ["## En bref", "## Points d’attention", "## Revenir en arrière",
+                                    "## Annexes techniques"])
         for heading in ("État final", "Services et adresses IP", "Règles de pare-feu (nft)",
-                        "Écarts de sécurité retenus", "Décisions humaines", "Procédure de restauration",
-                        "Sauvegardes", "Historique des étapes"):
-            self.assertIn("## " + heading, doc)
+                        "Réglages des GPO par défaut sans équivalent direct", "Décisions humaines", "Sauvegardes",
+                        "Historique des étapes"):
+            self.assertIn("### " + heading, doc)
+        summary = self.section(doc, "## En bref")
+        for value in ("sha256", "b" * 64, "table inet", "10.50.0.", "Privilege", "`", ".json"):
+            self.assertNotIn(value, summary)
+        self.assertIn("1 réglage encore à examiner", summary)
+        for value in ("1 réglage propre à Windows", "1 équivalent vérifié", "1 réglage où Samba est plus strict",
+                      "1 réglage désactivé sous Windows aussi", "1 contrôles réussis sur 1", "Camille"):
+            self.assertIn(value, summary)
+        attention = self.section(doc, "## Points d’attention")
+        self.assertIn("Ajouter un ordinateur au domaine : Samba est plus strict", attention)
+        self.assertIn("Réglage encore à examiner : écart à traiter.", attention)
         for i, name in enumerate(redaction.APPROVALS):
             self.assertTrue(any(name in line and f"2026-12-1{i}" in line for line in doc.splitlines()))
-        for value in ("Bilan court.", "sans équivalent Samba — 2", "sans objet", "écart à traiter",
-                      "Observation historique", "br-test", "10.50.0.0/24", "image-fichiers", "1/1",
-                      "sha256sum -c SHA256SUMS", "b" * 64, *self.dirs.values()):
-            self.assertIn(value, doc)
+        annex = self.section(doc, "## Annexes techniques")
+        for value in ("Observation historique", "br-test", "10.50.0.0/24", "image-fichiers", "1/1",
+                      "b" * 64, *self.dirs.values(), "| Domaine | ForceLogoffWhenHourExpire |",
+                      "| Domaine | écart à traiter | à examiner |", "| Domaine | sans objet | sans objet |"):
+            self.assertIn(value, annex)
         for value in ("tailscale0", "packets", "bytes 456", "hors-labo", "secret-fictif"):
             self.assertNotIn(value, doc + self.runner.journal.getvalue() + str(self.ask.call_args))
         self.assertFalse(self.doc.with_suffix(".html").exists())
+
+    def test_rollback_order(self):
+        rollback = self.section(self.report(), "## Revenir en arrière")
+        steps = [line for line in rollback.splitlines() if line[:2] in ("1.", "2.", "3.")]
+        self.assertIn(self.dirs["avant-E16"] + "/restaurer.sh --verifier", steps[0])
+        self.assertIn(self.dirs["E15"], steps[1])
+        self.assertIn(self.dirs["E12"], steps[2])
+        self.assertIn("rallume DC01", steps[2])
+
+    def test_rollback_without_avant_e16(self):
+        self.backups = "E12-b\nE12-a"
+        doc = self.report(False)
+        self.assertIn("Aucun point de retour avant-E16 trouvé", self.section(doc, "## Revenir en arrière"))
+        self.assertIn("Dossier de sauvegarde avant-E16", self.section(doc, "## Points d’attention"))
 
     def test_legacy_admins_and_stale_html(self):
         (self.decisions / "admins.json").write_text(json.dumps({

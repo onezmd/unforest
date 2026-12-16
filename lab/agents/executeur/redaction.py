@@ -8,12 +8,13 @@ import shutil
 
 from common import llm
 import conservation
+import ecarts_gpo
 import fichiers
 import montage
 from retour_arriere import BACKUPS, VIRSH, VM
 from runner import write_artifact
 from samba import DC01, DC02, PODMAN
-from securite import EQUIVALENT, GAP, NOT_APPLICABLE
+from securite import EQUIVALENT, NOT_APPLICABLE
 from testeur import check_fsmo
 
 DECISIONS = Path(__file__).resolve().parent / "decisions"
@@ -67,7 +68,7 @@ def history(runner, state):
                 raise ValueError
             line = row(step, data["titre"], data["verdict"], data["debut"], data["fin"],
                        f"{passed}/{len(checks)}")
-            results[step] = data["verdict"], files
+            results[step] = data["verdict"], files, passed, len(checks)
             return line
 
         lines.append(collect(runner, str(path), summary) or row(step, *([MISSING] * 5)))
@@ -75,7 +76,7 @@ def history(runner, state):
 
 
 def decisions(runner):
-    lines, dates = [], []
+    lines, dates, plain = [], [], []
     for name, action in APPROVALS.items():
         path = DECISIONS / name
         if name == "admins.json" and not path.exists():
@@ -101,15 +102,58 @@ def decisions(runner):
         when, who, what = collect(runner, f"Décision {name}", decision) or (MISSING,) * 3
         lines.append(f"- {when} — {who} — {action} ({what}) — `{name}`")
         dates.append((name, when))
-    return lines, dates
+        plain.append(f"- {when} — {who} — {action} ({what}).")
+    return lines, dates, plain
+
+
+TO_REVIEW = "à examiner"
 
 
 def gaps(path):
+    """Rows for the annex table, counts per verdict and the settings nobody has reviewed yet."""
     entries = load(path)
     if not isinstance(entries, list):
         raise ValueError
-    return [row(item["gpo"], item["reglage"]["name"], item["classement"], item["detail"])
-            for item in entries if item["classement"] != EQUIVALENT]
+    rows, counts, unknown, stricter = [], {}, [], []
+    for item in entries:
+        if item["classement"] == EQUIVALENT:
+            continue
+        setting = item["reglage"]
+        name = setting["name"]
+        if item["classement"] == NOT_APPLICABLE:
+            rows.append(row(item["gpo"], name, NOT_APPLICABLE, item["detail"], "Classement E10."))
+            continue
+        found = ecarts_gpo.verdict(setting)
+        if found is None:
+            unknown.append(name)
+            rows.append(row(item["gpo"], name, TO_REVIEW, "", item["detail"]))
+            continue
+        verdict, meaning, evidence = found
+        counts[verdict] = counts.get(verdict, 0) + 1
+        if verdict == ecarts_gpo.PLUS_STRICT:
+            stricter.append((meaning, evidence))
+        shown = next((key for key in ("LSAAnonymousNameLookup", "ForceLogoffWhenHourExpire")
+                      if name == "SecurityOptions" and key in setting.get("value", "")), name)
+        rows.append(row(item["gpo"], shown, verdict, meaning, evidence))
+    return rows, counts, unknown, stricter
+
+
+def security_sentence(counts, unknown):
+    def plural(n, one, many):
+        return f"{n} {one if n == 1 else many}"
+
+    parts = [plural(counts[v], one, many) for v, one, many in (
+        (ecarts_gpo.SANS_OBJET, "réglage propre à Windows, sans objet sous Linux",
+         "réglages propres à Windows, sans objet sous Linux"),
+        (ecarts_gpo.EQUIVALENT, "équivalent vérifié sur le labo", "équivalents vérifiés sur le labo"),
+        (ecarts_gpo.PLUS_STRICT, "réglage où Samba est plus strict que Windows",
+         "réglages où Samba est plus strict que Windows"),
+        (ecarts_gpo.DESACTIVE, "réglage désactivé sous Windows aussi", "réglages désactivés sous Windows aussi"))
+        if counts.get(v)]
+    head = ("Aucune faille trouvée" if not unknown
+            else plural(len(unknown), "réglage encore à examiner", "réglages encore à examiner"))
+    return f"{head} parmi les réglages de sécurité par défaut de l’ancien serveur Windows : " + \
+        (", ".join(parts) or "aucun réglage vérifié") + "."
 
 
 def read_command(runner, *args, quiet=False):
@@ -157,9 +201,9 @@ def backup_dir(runner, step, files):
     def listing(path):
         return read_command(runner, "sudo", "-n", "ls", "-1", str(path)).splitlines()
 
-    if step == "E12":
+    if step in ("E12", "avant-E16"):
         directory = BACKUPS / max(Path(p).name for p in listing(BACKUPS)
-                                  if re.fullmatch(r"E12-[\w.-]+", Path(p).name))
+                                  if re.fullmatch(rf"{step}-[\w.-]+", Path(p).name))
     else:
         directory, = {Path(p).parent for p, _ in files if Path(p).parent.parent == conservation.ROOT
                       and re.fullmatch(r"E15-[\w.-]+", Path(p).parent.name)}
@@ -189,12 +233,10 @@ def run_e17(runner, *, refaire):
     out.mkdir(exist_ok=True)
     state = collect(runner, "etat.json", lambda: dict(load(runner.out / "etat.json"))) or {}
     results, log = history(runner, state)
-    approvals, dates = decisions(runner)
+    approvals, dates, plain_approvals = decisions(runner)
     comparison = "E10/correspondance-gpo.json"
-    differences = collect(runner, comparison, lambda: gaps(runner.out / comparison))
-    count = MISSING if differences is None else (
-        f"{len(differences)} (dont {sum(GAP in line for line in differences)} écart(s) à traiter "
-        f"et {sum(NOT_APPLICABLE in line for line in differences)} sans objet)")
+    review = collect(runner, comparison, lambda: gaps(runner.out / comparison))
+    differences, counts, unknown, stricter = review or (None, {}, [], [])
     notes = {}
     for name in ("E14/revue-securite.md", "E15/conservation.md", "E16/retour-arriere.md", "E16/compte-rendu.md"):
         path = runner.out / name
@@ -209,53 +251,90 @@ def run_e17(runner, *, refaire):
     status = {"shut off": "éteint", "running": "en marche", "paused": "en pause"}.get(vm, vm or MISSING)
     roles = runner.inspect("Sept rôles FSMO sur dc02", lambda: check_fsmo(runner))
     rules = collect(runner, "Lecture du pare-feu", lambda: firewall(runner))
-    backups = []
-    for step in ("E12", "E15"):
+    folders = {}
+    for step in ("avant-E16", "E12", "E15"):
         files = results.get(step, (None, []))[1]
-        directory = collect(runner, f"Dossier de sauvegarde {step}", lambda: backup_dir(runner, step, files))
-        backups.append(f"- {step} — `{directory or MISSING}`")
+        folders[step] = collect(runner, f"Dossier de sauvegarde {step}", lambda: backup_dir(runner, step, files))
 
-    verdict = results.get("E16", (MISSING,))[0]
+    e16 = results.get("E16", (MISSING, [], 0, 0))
+    verdict = e16[0]
+    steps = {k: v for k, v in state.items() if re.fullmatch(r"E\d+", k) and k != "E17"}
+    done = sum(v == "fait" for v in steps.values())
+    security = MISSING if review is None else security_sentence(counts, unknown)
     intro = introduction(runner, {"état de DC01": status, "retrait E16": verdict,
-                                  "services détectés": sorted(active), "nombre d’écarts": count})
-    lines = ["# Bilan du laboratoire", "", intro, "", "## État final", "",
-             f"État de DC01 — {status}. Retrait de l’ancien contrôleur (E16) — {verdict} "
-             f"(suivi dans etat.json — {state.get('E16', MISSING)}).",
-             "dc02 détient les sept rôles de gestion de l’annuaire (FSMO)." if roles else
-             "La répartition des sept rôles de gestion de l’annuaire reste à vérifier.",
-             f"Voir le bilan du retrait dans {link('E16/compte-rendu.md')}.",
-             "", "## Services et adresses IP", "",
-             row("Serveur", "Fonction", "Adresse IP", "État", "Image"), row(*(["---"] * 5)),
-             row("DC01", "Ancien contrôleur Windows", DC01, status, "Machine virtuelle")]
+                                  "étapes faites": f"{done}/{len(steps)}",
+                                  "services détectés": sorted(active), "sécurité": security})
+
+    removed = verdict == "fait"
+    tests = (f"Derniers tests après le retrait : {e16[2]} contrôles réussis sur {e16[3]}."
+             if e16[3] else f"Derniers tests après le retrait : {MISSING}.")
+    lines = ["# Bilan de la migration", "", intro, "", "## En bref", "",
+             f"- L’ancien serveur Windows (DC01) est {status}"
+             + (" et ne fait plus partie du domaine." if removed else " ; son retrait n’est pas terminé."),
+             "- Le serveur Samba dc02 gère maintenant les comptes, les mots de passe et les noms des machines ; "
+             "le serveur « fichiers » sert les dossiers partagés de chaque service."
+             if roles else "- La reprise de l’annuaire par le serveur Samba dc02 reste à vérifier.",
+             f"- Étapes de la migration terminées : {done} sur {len(steps)}.",
+             f"- {tests}",
+             f"- {security}",
+             "- Décisions prises par la direction :", *(f"  {line}" for line in plain_approvals),
+             "", "## Points d’attention", ""]
+    attention = [f"- {meaning.rstrip('.')} : Samba est plus strict que Windows. {evidence}"
+                 for meaning, evidence in stricter]
+    attention += [f"- Réglage encore à examiner : {name}." for name in unknown]
+    attention += [f"- Élément non disponible pour ce bilan : {c['nom']}." for c in runner.checks if not c["ok"]]
+    lines += attention or ["- Aucun."]
+
+    lines += ["", "## Revenir en arrière", "",
+              "Confier ces opérations à l’administrateur. Garder les sauvegardes et les données actuelles.", ""]
+    if folders["avant-E16"]:
+        lines.append(f"1. Annuler seulement le retrait de DC01 : vérifier le point de retour avec "
+                     f"`{folders['avant-E16']}/restaurer.sh --verifier`, puis lancer "
+                     f"`{folders['avant-E16']}/restaurer.sh`. Procédure essayée sur le labo le 16/12/2026 : "
+                     "restauration, puis 69 contrôles E14 réussis sur 69.")
+    else:
+        lines.append("1. Aucun point de retour avant-E16 trouvé : en créer un avec `lab/avant-e16.sh` "
+                     "avant toute nouvelle intervention sur l’annuaire.")
+    lines += [f"2. Copie complète de l’ancien serveur Windows, gardée avant son retrait : "
+              f"`{folders['E15'] or MISSING}` ({link('E15/conservation.md')}). La vérifier avec "
+              "`sha256sum -c SHA256SUMS` dans ce dossier.",
+              f"3. Retour à la situation d’avant l’arrêt d’essai : `{folders['E12'] or MISSING}/restaurer.sh`. "
+              "Il rallume DC01 et annule aussi l’arrêt d’essai et tout ce qui a suivi. "
+              f"Détails du retrait : {link('E16/retour-arriere.md')}.",
+              "", "## Annexes techniques", "", "### État final", "",
+              f"État de DC01 — {status}. Retrait de l’ancien contrôleur (E16) — {verdict} "
+              f"(suivi dans etat.json — {state.get('E16', MISSING)}).",
+              "dc02 détient les sept rôles de gestion de l’annuaire (FSMO)." if roles else
+              "La répartition des sept rôles de gestion de l’annuaire reste à vérifier.",
+              f"Voir le bilan du retrait dans {link('E16/compte-rendu.md')}.",
+              "", "### Services et adresses IP", "",
+              row("Serveur", "Fonction", "Adresse IP", "État", "Image"), row(*(["---"] * 5)),
+              row("DC01", "Ancien contrôleur Windows", DC01, status, "Machine virtuelle")]
     for name, (service, ip) in SERVICES.items():
         current, image = active.get(name, (MISSING, MISSING))
         runner.record(f"État et image de {name}", name in active, current)
         lines.append(row(name, service, ip, "en service" if current == "running" else current, image))
-    lines += ["", "## Règles de pare-feu (nft)", "",
+    lines += ["", "### Règles de pare-feu (nft)", "",
               "Seules les règles qui citent le réseau du laboratoire ou son interface figurent ici.",
               "", "```", *(rules or [MISSING if rules is None else "Aucune règle correspondante."]), "```",
-              "", "## Écarts de sécurité retenus", "",
-              f"Réglages des stratégies par défaut (GPO) sans équivalent Samba — {count}.", "",
-              row("GPO", "Réglage", "Classement", "Détail"), row(*(["---"] * 4)), *(differences or []),
+              "", "### Réglages des GPO par défaut sans équivalent direct", "",
+              f"{len(differences)} réglage(s) relevé(s) par E10. {security}" if differences is not None
+              else f"Comparaison E10 — {MISSING}.", "",
+              row("GPO", "Réglage", "Verdict", "Ce que c’est", "Preuve"), row(*(["---"] * 5)),
+              *(differences or []),
               "", "### Observations de la revue E14 (avant le retrait)", "",
               (notes.get("E14/revue-securite.md") or MISSING).removeprefix("# Revue de sécurité E14").strip(),
-              "", "## Décisions humaines", "", *approvals, "", "## Procédure de restauration", "",
-              "Confier cette opération à l’administrateur. Conserver les sauvegardes et les données actuelles.", "",
-              "1. Pour retrouver l’état avant l’arrêt, vérifier la sauvegarde E12 avec "
-              "`./restaurer.sh --verifier`, puis utiliser `./restaurer.sh` après validation.",
-              f"2. Pour la copie de conservation E15, consulter {link('E15/conservation.md')}. "
-              "Dans son dossier, vérifier l’image de DC01 et l’archive de dc02 avec `sha256sum -c SHA256SUMS`.",
-              f"3. Pour annuler le retrait, suivre {link('E16/retour-arriere.md')}. "
-              "La restauration de l’archive E15 peut nécessiter un nouveau nom de contrôleur.",
-              "", "## Sauvegardes", "", *backups, "",
+              "", "### Décisions humaines", "", *approvals,
+              "", "### Sauvegardes", "",
+              *(f"- {step} — `{folders[step] or MISSING}`" for step in ("avant-E16", "E12", "E15")), "",
               "Empreintes SHA-256 consignées lors des étapes, sans nouveau calcul.", ""]
     for step in ("E12", "E15"):
         files = results.get(step, (None, []))[1]
         if not files:
             lines.append(f"- Empreintes {step} — {MISSING}")
         lines.extend(f"- {step} — `{p}` — `{digest}`" for p, digest in files)
-    lines += ["", "## Historique des étapes", "", *log, "", "### Autres fichiers et empreintes SHA-256", ""]
-    for step, (_, files) in results.items():
+    lines += ["", "### Historique des étapes", "", *log, "", "#### Autres fichiers et empreintes SHA-256", ""]
+    for step, (_, files, *_counts) in results.items():
         if step not in ("E12", "E15"):
             lines.extend(f"- {step} — `{p}` — `{digest}`" for p, digest in files)
     publish(runner, out, lines, dates)
@@ -273,7 +352,7 @@ def publish(runner, out, lines, dates):
     pandoc = shutil.which("pandoc")
     if pandoc:
         html = collect(runner, "Conversion HTML", lambda: read_command(
-            runner, pandoc, "--standalone", "--metadata", "title=Bilan du laboratoire",
+            runner, pandoc, "--standalone", "--metadata", "title=Bilan de la migration",
             "--from=markdown-raw_html", "--to=html", str(path), quiet=True))
         if html:
             write_artifact(runner, path.with_suffix(".html"), runner.redact(html).encode())
